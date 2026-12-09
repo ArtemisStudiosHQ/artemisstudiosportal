@@ -1,0 +1,8 @@
+# Never keep secrets in this public folder.
+.env
+.env.*
+!.env.example
+
+# Mac and editor files
+.DS_Store
+.claude/
