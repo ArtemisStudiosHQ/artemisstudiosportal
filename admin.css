@@ -79,3 +79,34 @@
 .seg button[aria-pressed=true] { background: var(--pearl); color: var(--on-accent); }
 .add-file:hover { background: rgba(146, 124, 250, .18); }
 .setup-notice code { color: var(--violet-ink); }
+
+/* Two-step sign-in */
+.mfa-setup{display:grid;gap:12px;justify-items:start;margin:8px 0 4px}
+.mfa-setup img{width:200px;height:200px;padding:10px;border-radius:14px;background:#fff}
+.mfa-setup code{word-break:break-all;font-size:13px}
+#mfa-cancel{margin-top:6px}
+
+/* Guides and questions */
+.guides-list, .faqs-list, .steps-list { display: grid; gap: 10px; }
+.guide-edit, .faq-edit { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: rgba(36, 24, 120, .32); }
+.guide-edit.is-open { border-color: var(--line-strong); }
+.guide-edit-head, .step-edit-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.guide-edit-toggle { display: grid; gap: 3px; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); text-align: left; cursor: pointer; }
+.guide-edit-toggle::before { content: '›'; float: left; margin-right: 8px; transition: transform .2s; }
+.guide-edit-toggle[aria-expanded="true"]::before { transform: rotate(90deg); }
+.guide-edit-name { overflow: hidden; font-size: 13px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+.guide-edit-toggle small { color: var(--muted); font-size: 10.5px; font-weight: 500; }
+.guide-edit-body { display: grid; gap: 12px; padding-top: 6px; border-top: 1px solid var(--line); }
+.step-edit { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(30, 20, 104, .4); }
+.step-edit-head b { font-size: 11.5px; }
+.row-tools { display: flex; flex: none; gap: 6px; }
+.row-tools button { min-width: 30px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); font-size: 11px; cursor: pointer; }
+.row-tools button:disabled { opacity: .35; cursor: default; }
+.row-tools button.delete { color: #ffb3c1; }
+.step-pic { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.step-pic img { width: 120px; max-height: 80px; object-fit: cover; border: 1px solid var(--line); border-radius: 8px; }
+.step-pic .delete { padding: 0; border: 0; background: none; color: #ffb3c1; font-size: 11px; font-weight: 600; cursor: pointer; }
+.step-pic small { color: var(--muted); font-size: 10.5px; }
+.guide-edit-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.guide-edit input:not([type=checkbox]), .guide-edit textarea, .guide-edit select, .faq-edit input, .faq-edit textarea { background: rgba(30, 20, 104, .55) !important; }
+.writing-tip { padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px; }

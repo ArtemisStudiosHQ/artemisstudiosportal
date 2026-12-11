@@ -1,40 +1,98 @@
-import { PLATFORMS, STORES, formatBytes } from './catalog.js';
+// Never run inside another site's frame (clickjacking). GitHub Pages can't send the header that blocks
+// framing, so the page hides itself and tries to open on its own instead.
+if (window.top !== window.self) {
+  document.documentElement.style.display = 'none';
+  try { window.top.location = window.location.href; } catch { /* the framing site blocked it; the page stays hidden */ }
+  throw new Error('The studio portal cannot be shown inside another site.');
+}
+
+import { PLATFORMS, STORES, formatBytes } from './catalog.js?v=20261210s';
 
 const $ = selector => document.querySelector(selector);
-const setupNotice = $('#setup-notice'), loginPanel = $('#login-panel'), managerPanel = $('#manager-panel');
+const setupNotice = $('#setup-notice'), loginPanel = $('#login-panel'), managerPanel = $('#manager-panel'), mfaPanel = $('#mfa-panel');
 let client, currentUser;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const say = (node, message, kind = '') => { node.textContent = message; node.className = `form-message ${kind}`; };
 const slugify = value => value.trim().toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 70);
 const lines = value => String(value || '').split('\n').map(v => v.trim()).filter(Boolean);
 const MAX_UPLOAD = 50 * 1024 * 1024;
-const NEEDS_UPDATE = 'The database needs a one-time update for screenshots and downloads. In Supabase, open SQL Editor, paste everything from supabase-update-project-pages.sql and press Run. Then save again.';
+const NEEDS_UPDATE = 'The database needs a one-time update for guides and questions. In Supabase, open SQL Editor, paste everything from supabase-guides-update.sql and press Run. Then save again.';
 const STORE_KEYS = Object.keys(STORES);
 
 // What's being edited: screenshots and downloads live here until "Save project".
 let shots = [];       // { url, path } saved, or { file, preview } new
 let downloads = [];   // { platform, label, url, path, file_name, size, mode, file }
 let removedPaths = [];
+let guides = [];      // { slug, title, summary, kind, published, open, steps: [{ title, text, image_url, image_path, file, preview }] }
+let faqs = [];        // { question, answer, topic }
 
 async function start() {
   const { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } = await import('./supabase-config.js');
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) { setupNotice.hidden = false; return; }
-  const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2.45.4');
+  const { createClient } = await import('./vendor/supabase-js-2.45.4.mjs');
   client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
   $('#login-form').addEventListener('submit', signIn);
   $('#logout-button').addEventListener('click', async () => { await client.auth.signOut(); showLogin(); });
+  $('#mfa-form').addEventListener('submit', submitMfaCode);
+  $('#mfa-cancel').addEventListener('click', async () => { await client.auth.signOut(); showLogin(); });
   $('#project-form').addEventListener('submit', saveProject);
   $('#cancel-edit').addEventListener('click', () => resetForm());
   $('#refresh-button').addEventListener('click', loadAdminProjects);
   $('#refresh-inbox').addEventListener('click', loadInbox);
   setupShots();
   setupDownloads();
+  setupGuides();
+  setupFaqs();
   const { data: { session } } = await client.auth.getSession();
-  if (session) await verifyAdmin(session.user); else showLogin();
+  if (session) await requireSecondStep(session.user); else showLogin();
   client.auth.onAuthStateChange((_event, sessionNow) => { if (!sessionNow) showLogin(); });
 }
 
-function showLogin(message = '') { currentUser = null; loginPanel.hidden = false; managerPanel.hidden = true; if (message) say($('#login-message'), message, 'error'); }
+function showLogin(message = '') { currentUser = null; loginPanel.hidden = false; managerPanel.hidden = true; mfaPanel.hidden = true; if (message) say($('#login-message'), message, 'error'); }
+
+// Two-step sign-in. After the password, the session must pass a 6-digit code from an authenticator app
+// (Google Authenticator, 1Password, Authy…). The database refuses admin changes without it, so this
+// screen is a convenience, not the protection itself.
+let mfaFactorId = null, mfaUser = null;
+async function requireSecondStep(user) {
+  mfaUser = user;
+  const { data: level } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (level?.currentLevel === 'aal2') { mfaPanel.hidden = true; return verifyAdmin(user); }
+  const { data: factors, error } = await client.auth.mfa.listFactors();
+  if (error) { showLogin(error.message); return; }
+  const verified = (factors?.totp || []).find(f => f.status === 'verified');
+  loginPanel.hidden = true; managerPanel.hidden = true; mfaPanel.hidden = false;
+  $('#mfa-form').reset(); say($('#mfa-message'), '');
+  if (verified) {
+    mfaFactorId = verified.id;
+    $('#mfa-title').textContent = 'Enter your 6-digit code.';
+    $('#mfa-intro').textContent = 'Open your authenticator app and type the code shown for Artemis Studios.';
+    $('#mfa-setup').hidden = true;
+  } else {
+    // First time: remove any half-finished setup, then show a new QR code to scan.
+    for (const f of (factors?.all || []).filter(f => f.factor_type === 'totp' && f.status !== 'verified')) await client.auth.mfa.unenroll({ factorId: f.id });
+    const { data: enrolled, error: e } = await client.auth.mfa.enroll({ factorType: 'totp', friendlyName: `Studio portal ${new Date().toISOString().slice(0, 10)}` });
+    if (e) { say($('#mfa-message'), e.message, 'error'); return; }
+    mfaFactorId = enrolled.id;
+    $('#mfa-title').textContent = 'Set up two-step sign-in.';
+    $('#mfa-intro').textContent = 'Scan this code with an authenticator app on your phone, then type the 6-digit code it shows. You will need the app every time you sign in to the portal.';
+    $('#mfa-qr').src = enrolled.totp.qr_code;
+    $('#mfa-secret').textContent = enrolled.totp.secret;
+    $('#mfa-setup').hidden = false;
+  }
+  $('#mfa-form input').focus();
+}
+async function submitMfaCode(event) {
+  event.preventDefault();
+  const code = String(new FormData(event.currentTarget).get('code') || '').replace(/\s/g, '');
+  if (!/^\d{6}$/.test(code)) { say($('#mfa-message'), 'Enter the 6 digits from your authenticator app.', 'error'); return; }
+  say($('#mfa-message'), 'Checking…');
+  const { error } = await client.auth.mfa.challengeAndVerify({ factorId: mfaFactorId, code });
+  if (error) { say($('#mfa-message'), 'That code did not work. Codes change every 30 seconds; try the current one.', 'error'); return; }
+  mfaPanel.hidden = true;
+  await verifyAdmin(mfaUser);
+}
+
 async function verifyAdmin(user) {
   const { data, error } = await client.from('studio_admins').select('user_id').eq('user_id', user.id).maybeSingle();
   if (error || !data) { await client.auth.signOut(); showLogin('This account is not authorized for the studio portal.'); return; }
@@ -53,7 +111,8 @@ async function signIn(event) {
       : error.message, 'error');
     return;
   }
-  await verifyAdmin(data.user);
+  say($('#login-message'), '');
+  await requireSecondStep(data.user);
 }
 
 async function uploadFile(file, projectId, kind) {
@@ -141,6 +200,129 @@ function renderDownloads() {
   }).join('') : '<p class="empty-note">No downloads yet. Add one for each system the project runs on.</p>';
 }
 
+// ── Guides ──
+const GUIDE_KINDS = { install: 'Installation', setup: 'Setup', howto: 'How-to' };
+const newStep = () => ({ title: '', text: '', image_url: '', image_path: '' });
+const moveItem = (list, i, d) => { const j = i + d; if (j < 0 || j >= list.length) return; [list[i], list[j]] = [list[j], list[i]]; };
+const dropStepImage = st => { if (st.image_path) removedPaths.push(st.image_path); if (st.preview) URL.revokeObjectURL(st.preview); Object.assign(st, { image_url: '', image_path: '', file: null, preview: '' }); };
+
+function setupGuides() {
+  $('#add-guide').addEventListener('click', () => {
+    guides.forEach(g => { g.open = false; });
+    guides.push({ slug: '', title: '', summary: '', kind: 'install', published: true, open: true, steps: [newStep()] });
+    renderGuides();
+    $('#guides-list').lastElementChild?.querySelector('[data-gk="title"]')?.focus();
+  });
+  const list = $('#guides-list');
+  // Typing updates the guide in place (no redraw, so the cursor stays where it is).
+  list.addEventListener('input', event => {
+    const box = event.target.closest('[data-g]'); if (!box) return;
+    const g = guides[Number(box.dataset.g)], gk = event.target.dataset.gk, sk = event.target.dataset.sk;
+    if (gk && gk !== 'published') { g[gk] = event.target.value; if (gk === 'title') box.querySelector('.guide-edit-name').textContent = g.title.trim() || 'Untitled guide'; }
+    if (sk && sk !== 'file') g.steps[Number(event.target.closest('[data-s]').dataset.s)][sk] = event.target.value;
+  });
+  list.addEventListener('change', event => {
+    const box = event.target.closest('[data-g]'); if (!box) return;
+    const g = guides[Number(box.dataset.g)];
+    if (event.target.dataset.gk === 'published') { g.published = event.target.checked; renderGuides(); return; }
+    if (event.target.dataset.sk === 'file') {
+      const st = g.steps[Number(event.target.closest('[data-s]').dataset.s)], file = event.target.files[0];
+      if (!file) return;
+      if (!file.type.startsWith('image/')) { alert('Choose a picture (PNG, JPG or WebP).'); event.target.value = ''; return; }
+      if (file.size > 10 * 1024 * 1024) { alert(`${file.name} is ${formatBytes(file.size)}. Pictures can be up to 10 MB.`); event.target.value = ''; return; }
+      dropStepImage(st);
+      st.file = file; st.preview = URL.createObjectURL(file);
+      renderGuides();
+    }
+  });
+  list.addEventListener('click', event => {
+    const button = event.target.closest('[data-ga], [data-sa]'); if (!button) return;
+    const gi = Number(button.closest('[data-g]').dataset.g), g = guides[gi];
+    const ga = button.dataset.ga, sa = button.dataset.sa;
+    if (ga === 'toggle') g.open = !g.open;
+    if (ga === 'up') moveItem(guides, gi, -1);
+    if (ga === 'down') moveItem(guides, gi, 1);
+    if (ga === 'remove') {
+      if (!confirm(`Remove the guide “${g.title || 'Untitled guide'}”? Its page stops working when you save.`)) return;
+      g.steps.forEach(dropStepImage); guides.splice(gi, 1);
+    }
+    if (ga === 'add-step') g.steps.push(newStep());
+    if (sa) {
+      const si = Number(button.closest('[data-s]').dataset.s), st = g.steps[si];
+      if (sa === 'up') moveItem(g.steps, si, -1);
+      if (sa === 'down') moveItem(g.steps, si, 1);
+      if (sa === 'remove-image') dropStepImage(st);
+      if (sa === 'remove') { dropStepImage(st); g.steps.splice(si, 1); }
+    }
+    renderGuides();
+  });
+}
+
+function renderGuides() {
+  $('#guides-list').innerHTML = guides.length ? guides.map((g, gi) => {
+    const n = g.steps.length;
+    const head = `<div class="guide-edit-head">
+        <button type="button" class="guide-edit-toggle" data-ga="toggle" aria-expanded="${g.open}"><span class="guide-edit-name">${esc(g.title.trim() || 'Untitled guide')}</span><small>${esc(GUIDE_KINDS[g.kind] || 'Guide')} · ${n} step${n === 1 ? '' : 's'} · ${g.published ? 'On the website' : 'Draft'}</small></button>
+        <span class="row-tools"><button type="button" data-ga="up" aria-label="Move guide up"${gi === 0 ? ' disabled' : ''}>↑</button><button type="button" data-ga="down" aria-label="Move guide down"${gi === guides.length - 1 ? ' disabled' : ''}>↓</button></span>
+      </div>`;
+    if (!g.open) return `<div class="guide-edit" data-g="${gi}">${head}</div>`;
+    const steps = g.steps.map((st, si) => {
+      const pic = st.preview || st.image_url;
+      return `<div class="step-edit" data-s="${si}">
+        <div class="step-edit-head"><b>Step ${si + 1}</b><span class="row-tools"><button type="button" data-sa="up" aria-label="Move step up"${si === 0 ? ' disabled' : ''}>↑</button><button type="button" data-sa="down" aria-label="Move step down"${si === n - 1 ? ' disabled' : ''}>↓</button><button type="button" class="delete" data-sa="remove">Remove step</button></span></div>
+        <label>Step heading <small>Optional</small><input data-sk="title" value="${esc(st.title)}" maxlength="140" placeholder="Download the installer"></label>
+        <label>What to do<textarea data-sk="text" rows="4" maxlength="6000" placeholder="Explain this step in plain words.">${esc(st.text)}</textarea></label>
+        <div class="step-pic">${pic ? `<img src="${esc(pic)}" alt="Picture for step ${si + 1}"><button type="button" class="delete" data-sa="remove-image">Remove picture</button>` : ''}<label class="add-file">${pic ? 'Replace picture' : 'Add a picture'}<input data-sk="file" type="file" accept="image/*"></label>${st.file ? '<small>Uploads when you save.</small>' : ''}</div>
+      </div>`;
+    }).join('');
+    return `<div class="guide-edit is-open" data-g="${gi}">${head}
+      <div class="guide-edit-body">
+        <div class="form-two"><label>Guide title<input data-gk="title" value="${esc(g.title)}" maxlength="120" placeholder="Installing ${esc($('#project-form').elements.name.value || 'the app')}"></label>
+        <label>Kind<select data-gk="kind">${Object.entries(GUIDE_KINDS).map(([k, label]) => `<option value="${k}"${k === g.kind ? ' selected' : ''}>${label}</option>`).join('')}</select></label></div>
+        <label>Short description <small>Shown on the guide's card</small><input data-gk="summary" value="${esc(g.summary)}" maxlength="200" placeholder="From download to your first sale, on Mac, Windows or Android."></label>
+        <label class="check-label"><input data-gk="published" type="checkbox"${g.published ? ' checked' : ''}> Show this guide on the website</label>
+        <div class="steps-list">${steps || '<p class="empty-note">No steps yet.</p>'}</div>
+        <div class="guide-edit-actions"><button type="button" class="portal-secondary" data-ga="add-step">Add a step</button><button type="button" class="dl-remove" data-ga="remove">Remove this guide</button></div>
+      </div>
+    </div>`;
+  }).join('') : '<p class="empty-note">No guides yet.</p>';
+}
+
+// ── Questions (FAQ) ──
+function setupFaqs() {
+  $('#add-faq').addEventListener('click', () => {
+    faqs.push({ question: '', answer: '', topic: faqs[faqs.length - 1]?.topic || '' });
+    renderFaqs();
+    $('#faqs-list').lastElementChild?.querySelector('[data-fk="question"]')?.focus();
+  });
+  const list = $('#faqs-list');
+  list.addEventListener('input', event => {
+    const row = event.target.closest('[data-f]'); if (!row || !event.target.dataset.fk) return;
+    faqs[Number(row.dataset.f)][event.target.dataset.fk] = event.target.value;
+  });
+  list.addEventListener('change', event => { if (event.target.dataset.fk === 'topic') renderTopics(); });
+  list.addEventListener('click', event => {
+    const button = event.target.closest('[data-fa]'); if (!button) return;
+    const i = Number(button.closest('[data-f]').dataset.f);
+    if (button.dataset.fa === 'up') moveItem(faqs, i, -1);
+    if (button.dataset.fa === 'down') moveItem(faqs, i, 1);
+    if (button.dataset.fa === 'remove') faqs.splice(i, 1);
+    renderFaqs();
+  });
+}
+function renderTopics() {
+  $('#faq-topics').innerHTML = [...new Set(faqs.map(f => f.topic.trim()).filter(Boolean))].map(t => `<option value="${esc(t)}"></option>`).join('');
+}
+function renderFaqs() {
+  $('#faqs-list').innerHTML = faqs.length ? faqs.map((f, i) => `<div class="faq-edit" data-f="${i}">
+      <div class="step-edit-head"><b>Question ${i + 1}</b><span class="row-tools"><button type="button" data-fa="up" aria-label="Move question up"${i === 0 ? ' disabled' : ''}>↑</button><button type="button" data-fa="down" aria-label="Move question down"${i === faqs.length - 1 ? ' disabled' : ''}>↓</button><button type="button" class="delete" data-fa="remove">Remove</button></span></div>
+      <div class="form-two"><label>Question<input data-fk="question" value="${esc(f.question)}" maxlength="240" placeholder="Does Artemis POS need the internet?"></label>
+      <label>Topic <small>Optional</small><input data-fk="topic" value="${esc(f.topic)}" maxlength="40" list="faq-topics" placeholder="Getting started"></label></div>
+      <label>Answer<textarea data-fk="answer" rows="3" maxlength="4000">${esc(f.answer)}</textarea></label>
+    </div>`).join('') : '<p class="empty-note">No questions yet.</p>';
+  renderTopics();
+}
+
 // ── Save ──
 async function saveProject(event) {
   event.preventDefault(); if (!currentUser) return;
@@ -155,10 +337,17 @@ async function saveProject(event) {
   if (emptyLink) { say(msg, 'One of the downloads has no link. Paste a link that starts with https://, or remove it.', 'error'); return; }
   const emptyFile = downloads.find(d => d.mode === 'file' && !d.file && !d.path);
   if (emptyFile) { say(msg, 'One of the downloads has no file. Choose a file, or remove it.', 'error'); return; }
+  const untitled = guides.findIndex(g => !g.title.trim());
+  if (untitled >= 0) { guides[untitled].open = true; renderGuides(); say(msg, `Guide ${untitled + 1} needs a title.`, 'error'); return; }
+  const emptyGuide = guides.find(g => g.published && !g.steps.some(st => st.title.trim() || st.text.trim() || st.file || st.image_url));
+  if (emptyGuide) { say(msg, `“${emptyGuide.title}” has no steps yet. Add at least one, or switch it to a draft.`, 'error'); return; }
+  faqs = faqs.filter(f => f.question.trim() || f.answer.trim());
+  const halfFaq = faqs.findIndex(f => !f.question.trim() || !f.answer.trim());
+  if (halfFaq >= 0) { renderFaqs(); say(msg, `Question ${halfFaq + 1} needs both a question and an answer.`, 'error'); return; }
 
   button.disabled = true;
   try {
-    const uploads = [fd.get('artwork')?.size ? 1 : 0, shots.filter(s => s.file).length, downloads.filter(d => d.mode === 'file' && d.file).length].reduce((a, b) => a + b, 0);
+    const uploads = [fd.get('artwork')?.size ? 1 : 0, shots.filter(s => s.file).length, downloads.filter(d => d.mode === 'file' && d.file).length, guides.flatMap(g => g.steps).filter(st => st.file).length].reduce((a, b) => a + b, 0);
     let done = 0;
     const step = label => say(msg, `Uploading ${++done} of ${uploads}: ${label}…`);
     if (!uploads) say(msg, 'Saving…');
@@ -189,6 +378,26 @@ async function saveProject(event) {
       } else savedDownloads.push({ ...base, url: d.url, path: d.path, file_name: d.file_name || '', size: d.size || null });
     }
 
+    // Each guide keeps its web address (slug) once saved, so links to it keep working if the title changes.
+    const usedSlugs = new Set(guides.map(g => g.slug).filter(Boolean));
+    const savedGuides = [];
+    for (const g of guides) {
+      let slug = g.slug;
+      if (!slug) {
+        const base = slugify(g.title) || 'guide'; slug = base;
+        for (let n = 2; usedSlugs.has(slug); n++) slug = `${base}-${n}`;
+        usedSlugs.add(slug);
+      }
+      const steps = [];
+      for (const st of g.steps) {
+        let image = { image_url: st.image_url || '', image_path: st.image_path || '' };
+        if (st.file) { step(st.file.name); const up = await uploadFile(st.file, id, 'guide'); image = { image_url: up.url, image_path: up.path }; }
+        if (st.title.trim() || st.text.trim() || image.image_url) steps.push({ title: st.title.trim(), text: st.text.trim(), ...image });
+      }
+      savedGuides.push({ slug, title: g.title.trim(), summary: g.summary.trim(), kind: g.kind, published: !!g.published, steps });
+    }
+    const savedFaqs = faqs.map(f => ({ question: f.question.trim(), answer: f.answer.trim(), topic: f.topic.trim() }));
+
     const stores = {};
     for (const key of STORE_KEYS) { const v = String(fd.get(`store_${key}`) || '').trim(); if (v) stores[key] = v; }
 
@@ -198,7 +407,7 @@ async function saveProject(event) {
       platforms: String(fd.get('platforms') || '').split(',').map(v => v.trim()).filter(Boolean), type: String(fd.get('type') || '').trim(),
       project_url: String(fd.get('projectUrl') || '').trim() || null,
       artwork_url: art?.url || form.dataset.artworkUrl || null, artwork_path: art?.path || form.dataset.artworkPath || null,
-      screenshots: savedShots, downloads: savedDownloads, store_links: stores,
+      screenshots: savedShots, downloads: savedDownloads, store_links: stores, guides: savedGuides, faqs: savedFaqs,
       version: String(fd.get('version') || '').trim() || null, released_on: fd.get('released_on') || null,
       requirements: lines(fd.get('requirements')), release_notes: String(fd.get('release_notes') || '').trim(),
       // Older copies of the site read these two.
@@ -209,7 +418,7 @@ async function saveProject(event) {
     if (error) throw error;
 
     // Tidy up files that were replaced or removed. If this fails the project is still saved.
-    const keep = new Set([row.artwork_path, ...savedShots.map(s => s.path), ...savedDownloads.map(d => d.path)].filter(Boolean));
+    const keep = new Set([row.artwork_path, ...savedShots.map(s => s.path), ...savedDownloads.map(d => d.path), ...savedGuides.flatMap(g => g.steps.map(st => st.image_path))].filter(Boolean));
     const stale = [...new Set(removedPaths)].filter(p => p && !keep.has(p));
     if (stale.length) await client.storage.from('project-files').remove(stale).catch(() => {});
 
@@ -230,8 +439,8 @@ async function loadAdminProjects() {
   if (error) { list.innerHTML = `<p class="form-message error">${esc(error.message)}</p>`; return; }
   if (!data?.length) { list.innerHTML = '<p>No projects yet. Add your first project using the form.</p>'; return; }
   list.innerHTML = data.map(p => {
-    const nd = (p.downloads || []).length, ns = (p.screenshots || []).length;
-    const extras = [nd && `${nd} download${nd === 1 ? '' : 's'}`, ns && `${ns} screenshot${ns === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
+    const nd = (p.downloads || []).length, ns = (p.screenshots || []).length, ng = (p.guides || []).length, nf = (p.faqs || []).length;
+    const extras = [nd && `${nd} download${nd === 1 ? '' : 's'}`, ns && `${ns} screenshot${ns === 1 ? '' : 's'}`, ng && `${ng} guide${ng === 1 ? '' : 's'}`, nf && `${nf} question${nf === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
     return `<article class="admin-project-row"><div class="admin-project-placeholder">${p.artwork_url ? `<img src="${esc(p.artwork_url)}" alt="">` : '✳'}</div><div class="admin-project-info"><b>${esc(p.name)}</b><small>${esc(p.phase)} · ${p.published ? 'Published' : 'Draft'}${extras ? ` · ${extras}` : ''}</small></div><div class="row-actions"><a href="project.html?id=${encodeURIComponent(p.id)}" target="_blank">View</a><button type="button" data-edit="${esc(p.id)}">Edit</button><button type="button" class="delete" data-delete="${esc(p.id)}">Delete</button></div></article>`;
   }).join('');
   list.querySelectorAll('[data-edit]').forEach(button => button.addEventListener('click', () => editProject(data.find(p => p.id === button.dataset.edit))));
@@ -253,7 +462,9 @@ function editProject(p) {
   const saved = (p.downloads || []).filter(d => d?.url);
   if (!saved.length && p.download_url) saved.push({ platform: 'other', label: 'Download', url: p.download_url, path: p.download_path });
   downloads = saved.map(d => ({ ...d, platform: PLATFORMS[d.platform] ? d.platform : 'other', mode: d.path ? 'file' : 'link' }));
-  renderShots(); renderDownloads();
+  guides = (p.guides || []).filter(Boolean).map(g => ({ slug: g.slug || '', title: g.title || '', summary: g.summary || '', kind: GUIDE_KINDS[g.kind] ? g.kind : 'howto', published: g.published !== false, open: false, steps: (g.steps || []).map(st => ({ title: st.title || '', text: st.text || '', image_url: st.image_url || '', image_path: st.image_path || '' })) }));
+  faqs = (p.faqs || []).filter(Boolean).map(f => ({ question: f.question || '', answer: f.answer || '', topic: f.topic || '' }));
+  renderShots(); renderDownloads(); renderGuides(); renderFaqs();
   $('#form-title').textContent = `Edit ${p.name}`; $('#cancel-edit').hidden = false;
   const view = $('#view-page'); view.href = `project.html?id=${encodeURIComponent(p.id)}`; view.hidden = false;
   form.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -261,14 +472,15 @@ function editProject(p) {
 function resetForm(clearMessage = true) {
   const form = $('#project-form'); form.reset(); form.elements.id.value = ''; delete form.dataset.artworkUrl; delete form.dataset.artworkPath;
   shots.forEach(s => s.preview && URL.revokeObjectURL(s.preview));
-  shots = []; downloads = []; removedPaths = [];
-  renderShots(); renderDownloads();
+  guides.forEach(g => g.steps.forEach(st => st.preview && URL.revokeObjectURL(st.preview)));
+  shots = []; downloads = []; removedPaths = []; guides = []; faqs = [];
+  renderShots(); renderDownloads(); renderGuides(); renderFaqs();
   $('#form-title').textContent = 'Add a project'; $('#cancel-edit').hidden = true; $('#view-page').hidden = true;
   if (clearMessage) say($('#save-message'), '');
 }
 async function deleteProject(p) {
   if (!p || !confirm(`Delete “${p.name}” from the project library? Its uploaded pictures and files are deleted too. This can't be undone.`)) return;
-  const paths = [...new Set([p.artwork_path, p.download_path, ...(p.screenshots || []).map(s => s?.path), ...(p.downloads || []).map(d => d?.path)].filter(Boolean))];
+  const paths = [...new Set([p.artwork_path, p.download_path, ...(p.screenshots || []).map(s => s?.path), ...(p.downloads || []).map(d => d?.path), ...(p.guides || []).flatMap(g => (g?.steps || []).map(st => st?.image_path))].filter(Boolean))];
   if (paths.length) { const { error } = await client.storage.from('project-files').remove(paths); if (error) { alert(`Could not remove its uploaded files: ${error.message}`); return; } }
   const { error } = await client.from('projects').delete().eq('id', p.id);
   if (error) alert(error.message); else await loadAdminProjects();
@@ -304,5 +516,5 @@ async function loadInbox() {
   }));
 }
 
-renderShots(); renderDownloads();
+renderShots(); renderDownloads(); renderGuides(); renderFaqs();
 start().catch(error => { setupNotice.hidden = false; console.error(error); });
