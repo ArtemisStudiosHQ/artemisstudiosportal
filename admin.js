@@ -44,6 +44,7 @@ let tutorials = [];   // { title, url } YouTube videos
 
 async function start() {
   const { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } = await import('./supabase-config.js');
+  mediaGateway = String((await import('./portal-config.js?v=20261211r').catch(() => ({}))).MEDIA_GATEWAY_URL || '').replace(/\/+$/, '');
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) { setupNotice.hidden = false; return; }
   const { createClient } = await import('./vendor/supabase-js-2.45.4.mjs');
   client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
@@ -130,6 +131,36 @@ async function signIn(event) {
   }
   say($('#login-message'), '');
   await requireSecondStep(data.user);
+}
+
+// Demo videos go to Cloudflare R2 through the gateway (free downloads); everything else stays in Supabase.
+// R2 videos are remembered with a path starting "r2:" so removing them goes to the right place.
+let mediaGateway = '';
+async function sessionToken() {
+  const { data } = await client.auth.getSession();
+  return data?.session?.access_token || '';
+}
+async function uploadVideo(file, projectId) {
+  if (!mediaGateway) return uploadFile(file, projectId, 'demo');
+  const response = await fetch(`${mediaGateway}/api/media?project=${encodeURIComponent(projectId)}&name=${encodeURIComponent(file.name)}`, {
+    method: 'POST', body: file, headers: { 'Content-Type': file.type, Authorization: `Bearer ${await sessionToken()}` },
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.message || `The video could not be uploaded (${response.status}).`);
+  return { url: result.url, path: `r2:${result.key}` };
+}
+async function removeStored(paths) {
+  const r2 = paths.filter(p => p.startsWith('r2:')), supa = paths.filter(p => !p.startsWith('r2:'));
+  const errors = [];
+  if (supa.length) { const { error } = await client.storage.from('project-files').remove(supa); if (error) errors.push(error.message); }
+  if (r2.length && mediaGateway) {
+    const token = await sessionToken();
+    for (const p of r2) {
+      const response = await fetch(`${mediaGateway}/api/media?key=${encodeURIComponent(p.slice(3))}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+      if (!response?.ok) errors.push(`Could not remove a video from Cloudflare (${response?.status || 'offline'}).`);
+    }
+  }
+  return errors;
 }
 
 async function uploadFile(file, projectId, kind) {
@@ -354,6 +385,7 @@ function youtubeId(url) {
   } catch { return ''; }
 }
 const VIDEO_WARN = 15 * 1024 * 1024;
+const videoLimit = () => (mediaGateway ? 95 : 50) * 1024 * 1024;
 function setupVideos() {
   const box = $('#demo-edit');
   box.addEventListener('click', event => {
@@ -371,8 +403,8 @@ function setupVideos() {
     if (file && !/^video\/(mp4|webm)$/.test(file.type)) { alert('Choose an MP4 or WebM video.'); event.target.value = ''; return; }
     demo.file = file;
     if (!file) return;
-    if (file.size > MAX_UPLOAD) { note.textContent = `${file.name} is ${formatBytes(file.size)}. Uploads can be up to 50 MB. Make it shorter or smaller, or put it on Cloudflare R2 and paste the link.`; note.className = 'file-note error'; }
-    else if (file.size > VIDEO_WARN) { note.textContent = `${file.name}, ${formatBytes(file.size)}. That's large for a video that plays for every visitor: it loads slowly on phones and uses up Supabase's free download allowance. Under 10 MB is best.`; note.className = 'file-note error'; }
+    if (file.size > videoLimit()) { note.textContent = `${file.name} is ${formatBytes(file.size)}. Videos can be up to ${formatBytes(videoLimit())}. Make it shorter or smaller.`; note.className = 'file-note error'; }
+    else if (file.size > VIDEO_WARN) { note.textContent = `${file.name}, ${formatBytes(file.size)}. That's large for a video that plays for every visitor: it loads slowly on phones. Under 10 MB is best.`; note.className = 'file-note error'; }
     else { note.textContent = `${file.name}, ${formatBytes(file.size)}. Uploads when you save.`; note.className = 'file-note'; }
   });
   $('#add-tutorial').addEventListener('click', () => {
@@ -433,7 +465,7 @@ async function saveProject(event) {
   const badTutorial = tutorials.findIndex(t => !youtubeId(t.url));
   if (badTutorial >= 0) { renderTutorials(); say(msg, `Video ${badTutorial + 1} needs a YouTube link, such as https://www.youtube.com/watch?v=…`, 'error'); return; }
   if (demo.mode === 'link' && demo.url.trim() && !/^https:\/\//i.test(demo.url.trim())) { say(msg, 'The demo video link must start with https://', 'error'); return; }
-  if (demo.mode === 'file' && demo.file && demo.file.size > MAX_UPLOAD) { say(msg, `${demo.file.name} is over 50 MB. Make it smaller, or put it on Cloudflare R2 and paste the link.`, 'error'); return; }
+  if (demo.mode === 'file' && demo.file && demo.file.size > videoLimit()) { say(msg, `${demo.file.name} is over ${formatBytes(videoLimit())}. Make it shorter or smaller.`, 'error'); return; }
   const badStepVideo = guides.find(g => g.steps.some(st => (st.video_url || '').trim() && !youtubeId(st.video_url)));
   if (badStepVideo) { badStepVideo.open = true; renderGuides(); say(msg, `A step in “${badStepVideo.title}” has a video link that isn't a YouTube link.`, 'error'); return; }
   faqs = faqs.filter(f => f.question.trim() || f.answer.trim());
@@ -496,7 +528,7 @@ async function saveProject(event) {
     let savedDemo = null;
     if (demo.mode === 'file' && demo.file) {
       step(demo.file.name);
-      const up = await uploadFile(demo.file, id, 'demo');
+      const up = await uploadVideo(demo.file, id);
       if (demo.path) removedPaths.push(demo.path);
       savedDemo = { url: up.url, path: up.path };
     } else if (demo.mode === 'link' && demo.url.trim()) {
@@ -528,7 +560,7 @@ async function saveProject(event) {
     // Tidy up files that were replaced or removed. If this fails the project is still saved.
     const keep = new Set([row.artwork_path, ...savedShots.map(s => s.path), ...savedDownloads.map(d => d.path), ...savedGuides.flatMap(g => g.steps.map(st => st.image_path)), savedDemo?.path].filter(Boolean));
     const stale = [...new Set(removedPaths)].filter(p => p && !keep.has(p));
-    if (stale.length) await client.storage.from('project-files').remove(stale).catch(() => {});
+    if (stale.length) await removeStored(stale).catch(() => {});
 
     resetForm(false);
     say(msg, `${name} saved.`, 'success');
@@ -593,7 +625,7 @@ function resetForm(clearMessage = true) {
 async function deleteProject(p) {
   if (!p || !confirm(`Delete “${p.name}” from the project library? Its uploaded pictures and files are deleted too. This can't be undone.`)) return;
   const paths = [...new Set([p.artwork_path, p.download_path, ...(p.screenshots || []).map(s => s?.path), ...(p.downloads || []).map(d => d?.path), ...(p.guides || []).flatMap(g => (g?.steps || []).map(st => st?.image_path)), p.demo_video?.path].filter(Boolean))];
-  if (paths.length) { const { error } = await client.storage.from('project-files').remove(paths); if (error) { alert(`Could not remove its uploaded files: ${error.message}`); return; } }
+  if (paths.length) { const errors = await removeStored(paths); if (errors.length) { alert(`Could not remove its uploaded files: ${errors.join(' ')}`); return; } }
   const { error } = await client.from('projects').delete().eq('id', p.id);
   if (error) alert(error.message); else await loadAdminProjects();
 }
