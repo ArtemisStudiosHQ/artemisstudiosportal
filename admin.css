@@ -82,6 +82,8 @@
 
 /* Two-step sign-in */
 .mfa-setup{display:grid;gap:12px;justify-items:start;margin:8px 0 4px}
+/* The QR block is only for first-time setup; [hidden] must win over display:grid above. */
+.mfa-setup[hidden]{display:none}
 .mfa-setup img{width:200px;height:200px;padding:10px;border-radius:14px;background:#fff}
 .mfa-setup code{word-break:break-all;font-size:13px}
 #mfa-cancel{margin-top:6px}
