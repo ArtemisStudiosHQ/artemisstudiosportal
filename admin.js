@@ -39,6 +39,8 @@ let downloads = [];   // { platform, label, url, path, file_name, size, mode, fi
 let removedPaths = [];
 let guides = [];      // { slug, title, summary, kind, published, open, steps: [{ title, text, image_url, image_path, file, preview }] }
 let faqs = [];        // { question, answer, topic }
+let demo = { mode: 'file', url: '', path: '', file: null };  // the silent clip on the project page
+let tutorials = [];   // { title, url } YouTube videos
 
 async function start() {
   const { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } = await import('./supabase-config.js');
@@ -57,6 +59,7 @@ async function start() {
   setupDownloads();
   setupGuides();
   setupFaqs();
+  setupVideos();
   const { data: { session } } = await client.auth.getSession();
   if (session) await requireSecondStep(session.user); else showLogin();
   client.auth.onAuthStateChange((_event, sessionNow) => { if (!sessionNow) showLogin(); });
@@ -216,7 +219,7 @@ function renderDownloads() {
 
 // ── Guides ──
 const GUIDE_KINDS = { install: 'Installation', setup: 'Setup', howto: 'How-to' };
-const newStep = () => ({ title: '', text: '', image_url: '', image_path: '' });
+const newStep = () => ({ title: '', text: '', video_url: '', image_url: '', image_path: '' });
 const moveItem = (list, i, d) => { const j = i + d; if (j < 0 || j >= list.length) return; [list[i], list[j]] = [list[j], list[i]]; };
 const dropStepImage = st => { if (st.image_path) removedPaths.push(st.image_path); if (st.preview) URL.revokeObjectURL(st.preview); Object.assign(st, { image_url: '', image_path: '', file: null, preview: '' }); };
 
@@ -286,6 +289,7 @@ function renderGuides() {
         <div class="step-edit-head"><b>Step ${si + 1}</b><span class="row-tools"><button type="button" data-sa="up" aria-label="Move step up"${si === 0 ? ' disabled' : ''}>↑</button><button type="button" data-sa="down" aria-label="Move step down"${si === n - 1 ? ' disabled' : ''}>↓</button><button type="button" class="delete" data-sa="remove">Remove step</button></span></div>
         <label>Step heading <small>Optional</small><input data-sk="title" value="${esc(st.title)}" maxlength="140" placeholder="Download the installer"></label>
         <label>What to do<textarea data-sk="text" rows="4" maxlength="6000" placeholder="Explain this step in plain words.">${esc(st.text)}</textarea></label>
+        <label>Video <small>Optional. A YouTube link; it plays right on the guide page.</small><input data-sk="video_url" type="url" value="${esc(st.video_url || '')}" placeholder="https://www.youtube.com/watch?v=…"></label>
         <div class="step-pic">${pic ? `<img src="${esc(pic)}" alt="Picture for step ${si + 1}"><button type="button" class="delete" data-sa="remove-image">Remove picture</button>` : ''}<label class="add-file">${pic ? 'Replace picture' : 'Add a picture'}<input data-sk="file" type="file" accept="image/*"></label>${st.file ? '<small>Uploads when you save.</small>' : ''}</div>
       </div>`;
     }).join('');
@@ -337,6 +341,75 @@ function renderFaqs() {
   renderTopics();
 }
 
+// ── Videos ──
+// Mirrors youtubeId() in the website's catalog.js.
+function youtubeId(url) {
+  try {
+    const u = new URL(String(url || '').trim());
+    const host = u.hostname.replace(/^www\.|^m\./, '');
+    let id = '';
+    if (host === 'youtu.be') id = u.pathname.slice(1);
+    else if (host === 'youtube.com' || host === 'youtube-nocookie.com') id = u.searchParams.get('v') || (u.pathname.match(/^\/(?:shorts|embed|live)\/([^/?#]+)/) || [])[1] || '';
+    return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : '';
+  } catch { return ''; }
+}
+const VIDEO_WARN = 15 * 1024 * 1024;
+function setupVideos() {
+  const box = $('#demo-edit');
+  box.addEventListener('click', event => {
+    const mode = event.target.closest('[data-demo-mode]')?.dataset.demoMode;
+    if (mode && mode !== demo.mode) { demo.mode = mode; renderDemo(); return; }
+    if (event.target.closest('[data-demo-remove]')) {
+      if (demo.path) removedPaths.push(demo.path);
+      demo = { mode: demo.mode, url: '', path: '', file: null }; renderDemo();
+    }
+  });
+  box.addEventListener('input', event => { if (event.target.dataset.demo === 'url') demo.url = event.target.value; });
+  box.addEventListener('change', event => {
+    if (event.target.dataset.demo !== 'file') return;
+    const file = event.target.files[0] || null, note = box.querySelector('.file-note');
+    if (file && !/^video\/(mp4|webm)$/.test(file.type)) { alert('Choose an MP4 or WebM video.'); event.target.value = ''; return; }
+    demo.file = file;
+    if (!file) return;
+    if (file.size > MAX_UPLOAD) { note.textContent = `${file.name} is ${formatBytes(file.size)}. Uploads can be up to 50 MB. Make it shorter or smaller, or put it on Cloudflare R2 and paste the link.`; note.className = 'file-note error'; }
+    else if (file.size > VIDEO_WARN) { note.textContent = `${file.name}, ${formatBytes(file.size)}. That's large for a video that plays for every visitor: it loads slowly on phones and uses up Supabase's free download allowance. Under 10 MB is best.`; note.className = 'file-note error'; }
+    else { note.textContent = `${file.name}, ${formatBytes(file.size)}. Uploads when you save.`; note.className = 'file-note'; }
+  });
+  $('#add-tutorial').addEventListener('click', () => {
+    tutorials.push({ title: '', url: '' }); renderTutorials();
+    $('#tutorials-list').lastElementChild?.querySelector('[data-tk="url"]')?.focus();
+  });
+  const list = $('#tutorials-list');
+  list.addEventListener('input', event => {
+    const row = event.target.closest('[data-t]'); if (!row || !event.target.dataset.tk) return;
+    tutorials[Number(row.dataset.t)][event.target.dataset.tk] = event.target.value;
+  });
+  list.addEventListener('click', event => {
+    const button = event.target.closest('[data-ta]'); if (!button) return;
+    const i = Number(button.closest('[data-t]').dataset.t);
+    if (button.dataset.ta === 'up') moveItem(tutorials, i, -1);
+    if (button.dataset.ta === 'down') moveItem(tutorials, i, 1);
+    if (button.dataset.ta === 'remove') tutorials.splice(i, 1);
+    renderTutorials();
+  });
+}
+function renderDemo() {
+  const current = demo.path ? `Current video: ${esc(demo.url.split('/').pop())}. Choose a new one to replace it.` : '';
+  $('#demo-edit').innerHTML = `<b class="demo-label">Demo video</b>
+    <div class="seg" role="group" aria-label="Where the demo video is"><button type="button" data-demo-mode="file" aria-pressed="${demo.mode === 'file'}">Upload a file</button><button type="button" data-demo-mode="link" aria-pressed="${demo.mode === 'link'}">Paste a link</button></div>
+    ${demo.mode === 'file'
+      ? `<label>Video file <small>MP4 or WebM</small><input data-demo="file" type="file" accept="video/mp4,video/webm"></label><p class="file-note">${current}</p>`
+      : `<label>Video link <small>For example from Cloudflare R2, or a file on your website</small><input data-demo="url" type="url" value="${esc(demo.path ? '' : demo.url)}" placeholder="https://…/demo.mp4"></label>`}
+    ${demo.url || demo.file ? '<button type="button" class="dl-remove" data-demo-remove>Remove the demo video</button>' : ''}`;
+}
+function renderTutorials() {
+  $('#tutorials-list').innerHTML = tutorials.length ? tutorials.map((t, i) => `<div class="faq-edit" data-t="${i}">
+      <div class="step-edit-head"><b>Video ${i + 1}</b><span class="row-tools"><button type="button" data-ta="up" aria-label="Move video up"${i === 0 ? ' disabled' : ''}>↑</button><button type="button" data-ta="down" aria-label="Move video down"${i === tutorials.length - 1 ? ' disabled' : ''}>↓</button><button type="button" class="delete" data-ta="remove">Remove</button></span></div>
+      <div class="form-two"><label>YouTube link<input data-tk="url" type="url" value="${esc(t.url)}" placeholder="https://www.youtube.com/watch?v=…"></label>
+      <label>Title<input data-tk="title" value="${esc(t.title)}" maxlength="120" placeholder="Taking your first sale"></label></div>
+    </div>`).join('') : '<p class="empty-note">No video tutorials yet.</p>';
+}
+
 // ── Save ──
 async function saveProject(event) {
   event.preventDefault(); if (!currentUser) return;
@@ -356,13 +429,20 @@ async function saveProject(event) {
   if (untitled >= 0) { guides[untitled].open = true; renderGuides(); say(msg, `Guide ${untitled + 1} needs a title.`, 'error'); return; }
   const emptyGuide = guides.find(g => g.published && !g.steps.some(st => st.title.trim() || st.text.trim() || st.file || st.image_url));
   if (emptyGuide) { say(msg, `“${emptyGuide.title}” has no steps yet. Add at least one, or switch it to a draft.`, 'error'); return; }
+  tutorials = tutorials.filter(t => t.url.trim() || t.title.trim());
+  const badTutorial = tutorials.findIndex(t => !youtubeId(t.url));
+  if (badTutorial >= 0) { renderTutorials(); say(msg, `Video ${badTutorial + 1} needs a YouTube link, such as https://www.youtube.com/watch?v=…`, 'error'); return; }
+  if (demo.mode === 'link' && demo.url.trim() && !/^https:\/\//i.test(demo.url.trim())) { say(msg, 'The demo video link must start with https://', 'error'); return; }
+  if (demo.mode === 'file' && demo.file && demo.file.size > MAX_UPLOAD) { say(msg, `${demo.file.name} is over 50 MB. Make it smaller, or put it on Cloudflare R2 and paste the link.`, 'error'); return; }
+  const badStepVideo = guides.find(g => g.steps.some(st => (st.video_url || '').trim() && !youtubeId(st.video_url)));
+  if (badStepVideo) { badStepVideo.open = true; renderGuides(); say(msg, `A step in “${badStepVideo.title}” has a video link that isn't a YouTube link.`, 'error'); return; }
   faqs = faqs.filter(f => f.question.trim() || f.answer.trim());
   const halfFaq = faqs.findIndex(f => !f.question.trim() || !f.answer.trim());
   if (halfFaq >= 0) { renderFaqs(); say(msg, `Question ${halfFaq + 1} needs both a question and an answer.`, 'error'); return; }
 
   button.disabled = true;
   try {
-    const uploads = [fd.get('artwork')?.size ? 1 : 0, shots.filter(s => s.file).length, downloads.filter(d => d.mode === 'file' && d.file).length, guides.flatMap(g => g.steps).filter(st => st.file).length].reduce((a, b) => a + b, 0);
+    const uploads = [fd.get('artwork')?.size ? 1 : 0, shots.filter(s => s.file).length, downloads.filter(d => d.mode === 'file' && d.file).length, guides.flatMap(g => g.steps).filter(st => st.file).length, demo.mode === 'file' && demo.file ? 1 : 0].reduce((a, b) => a + b, 0);
     let done = 0;
     const step = label => say(msg, `Uploading ${++done} of ${uploads}: ${label}…`);
     if (!uploads) say(msg, 'Saving…');
@@ -407,11 +487,24 @@ async function saveProject(event) {
       for (const st of g.steps) {
         let image = { image_url: st.image_url || '', image_path: st.image_path || '' };
         if (st.file) { step(st.file.name); const up = await uploadFile(st.file, id, 'guide'); image = { image_url: up.url, image_path: up.path }; }
-        if (st.title.trim() || st.text.trim() || image.image_url) steps.push({ title: st.title.trim(), text: st.text.trim(), ...image });
+        const video = (st.video_url || '').trim();
+        if (st.title.trim() || st.text.trim() || image.image_url || video) steps.push({ title: st.title.trim(), text: st.text.trim(), video_url: video, ...image });
       }
       savedGuides.push({ slug, title: g.title.trim(), summary: g.summary.trim(), kind: g.kind, published: !!g.published, steps });
     }
     const savedFaqs = faqs.map(f => ({ question: f.question.trim(), answer: f.answer.trim(), topic: f.topic.trim() }));
+    let savedDemo = null;
+    if (demo.mode === 'file' && demo.file) {
+      step(demo.file.name);
+      const up = await uploadFile(demo.file, id, 'demo');
+      if (demo.path) removedPaths.push(demo.path);
+      savedDemo = { url: up.url, path: up.path };
+    } else if (demo.mode === 'link' && demo.url.trim()) {
+      if (demo.path) removedPaths.push(demo.path);
+      savedDemo = { url: demo.url.trim(), path: null };
+    } else if (demo.mode === 'file' && demo.path) savedDemo = { url: demo.url, path: demo.path };
+    if (!savedDemo && demo.path) removedPaths.push(demo.path); // switched to an empty link: tidy the old upload
+    const savedTutorials = tutorials.map(t => ({ title: t.title.trim(), url: t.url.trim() }));
 
     const stores = {};
     for (const key of STORE_KEYS) { const v = String(fd.get(`store_${key}`) || '').trim(); if (v) stores[key] = v; }
@@ -422,7 +515,7 @@ async function saveProject(event) {
       platforms: String(fd.get('platforms') || '').split(',').map(v => v.trim()).filter(Boolean), type: String(fd.get('type') || '').trim(),
       project_url: String(fd.get('projectUrl') || '').trim() || null,
       artwork_url: art?.url || form.dataset.artworkUrl || null, artwork_path: art?.path || form.dataset.artworkPath || null,
-      screenshots: savedShots, downloads: savedDownloads, store_links: stores, guides: savedGuides, faqs: savedFaqs,
+      screenshots: savedShots, downloads: savedDownloads, store_links: stores, guides: savedGuides, faqs: savedFaqs, demo_video: savedDemo, videos: savedTutorials,
       version: String(fd.get('version') || '').trim() || null, released_on: fd.get('released_on') || null,
       requirements: lines(fd.get('requirements')), release_notes: String(fd.get('release_notes') || '').trim(),
       // Older copies of the site read these two.
@@ -433,7 +526,7 @@ async function saveProject(event) {
     if (error) throw error;
 
     // Tidy up files that were replaced or removed. If this fails the project is still saved.
-    const keep = new Set([row.artwork_path, ...savedShots.map(s => s.path), ...savedDownloads.map(d => d.path), ...savedGuides.flatMap(g => g.steps.map(st => st.image_path))].filter(Boolean));
+    const keep = new Set([row.artwork_path, ...savedShots.map(s => s.path), ...savedDownloads.map(d => d.path), ...savedGuides.flatMap(g => g.steps.map(st => st.image_path)), savedDemo?.path].filter(Boolean));
     const stale = [...new Set(removedPaths)].filter(p => p && !keep.has(p));
     if (stale.length) await client.storage.from('project-files').remove(stale).catch(() => {});
 
@@ -456,7 +549,7 @@ async function loadAdminProjects() {
   if (!data?.length) { list.innerHTML = '<p>No projects yet. Add your first project using the form.</p>'; return; }
   list.innerHTML = data.map(p => {
     const nd = (p.downloads || []).length, ns = (p.screenshots || []).length, ng = (p.guides || []).length, nf = (p.faqs || []).length;
-    const extras = [nd && `${nd} download${nd === 1 ? '' : 's'}`, ns && `${ns} screenshot${ns === 1 ? '' : 's'}`, ng && `${ng} guide${ng === 1 ? '' : 's'}`, nf && `${nf} question${nf === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
+    const extras = [nd && `${nd} download${nd === 1 ? '' : 's'}`, ns && `${ns} screenshot${ns === 1 ? '' : 's'}`, ng && `${ng} guide${ng === 1 ? '' : 's'}`, p.demo_video?.url && 'demo video', (p.videos || []).length && `${p.videos.length} video${p.videos.length === 1 ? '' : 's'}`, nf && `${nf} question${nf === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
     return `<article class="admin-project-row"><div class="admin-project-placeholder">${p.artwork_url ? `<img src="${esc(p.artwork_url)}" alt="">` : '✳'}</div><div class="admin-project-info"><b>${esc(p.name)}</b><small>${esc(collectionName(p.category))} · ${esc(p.phase)} · ${p.published ? 'Published' : 'Draft'}${extras ? ` · ${extras}` : ''}</small></div><div class="row-actions"><a href="project.html?id=${encodeURIComponent(p.id)}" target="_blank">View</a><button type="button" data-edit="${esc(p.id)}">Edit</button><button type="button" class="delete" data-delete="${esc(p.id)}">Delete</button></div></article>`;
   }).join('');
   list.querySelectorAll('[data-edit]').forEach(button => button.addEventListener('click', () => editProject(data.find(p => p.id === button.dataset.edit))));
@@ -478,9 +571,11 @@ function editProject(p) {
   const saved = (p.downloads || []).filter(d => d?.url);
   if (!saved.length && p.download_url) saved.push({ platform: 'other', label: 'Download', url: p.download_url, path: p.download_path });
   downloads = saved.map(d => ({ ...d, platform: PLATFORMS[d.platform] ? d.platform : 'other', mode: d.path ? 'file' : 'link' }));
-  guides = (p.guides || []).filter(Boolean).map(g => ({ slug: g.slug || '', title: g.title || '', summary: g.summary || '', kind: GUIDE_KINDS[g.kind] ? g.kind : 'howto', published: g.published !== false, open: false, steps: (g.steps || []).map(st => ({ title: st.title || '', text: st.text || '', image_url: st.image_url || '', image_path: st.image_path || '' })) }));
+  guides = (p.guides || []).filter(Boolean).map(g => ({ slug: g.slug || '', title: g.title || '', summary: g.summary || '', kind: GUIDE_KINDS[g.kind] ? g.kind : 'howto', published: g.published !== false, open: false, steps: (g.steps || []).map(st => ({ title: st.title || '', text: st.text || '', video_url: st.video_url || '', image_url: st.image_url || '', image_path: st.image_path || '' })) }));
   faqs = (p.faqs || []).filter(Boolean).map(f => ({ question: f.question || '', answer: f.answer || '', topic: f.topic || '' }));
-  renderShots(); renderDownloads(); renderGuides(); renderFaqs();
+  demo = p.demo_video?.url ? { mode: p.demo_video.path ? 'file' : 'link', url: p.demo_video.url, path: p.demo_video.path || '', file: null } : { mode: 'file', url: '', path: '', file: null };
+  tutorials = (p.videos || []).filter(Boolean).map(v => ({ title: v.title || '', url: v.url || '' }));
+  renderShots(); renderDownloads(); renderGuides(); renderFaqs(); renderDemo(); renderTutorials();
   $('#form-title').textContent = `Edit ${p.name}`; $('#cancel-edit').hidden = false;
   const view = $('#view-page'); view.href = `project.html?id=${encodeURIComponent(p.id)}`; view.hidden = false;
   form.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -489,14 +584,15 @@ function resetForm(clearMessage = true) {
   const form = $('#project-form'); form.reset(); form.elements.id.value = ''; delete form.dataset.artworkUrl; delete form.dataset.artworkPath;
   shots.forEach(s => s.preview && URL.revokeObjectURL(s.preview));
   guides.forEach(g => g.steps.forEach(st => st.preview && URL.revokeObjectURL(st.preview)));
-  shots = []; downloads = []; removedPaths = []; guides = []; faqs = [];
-  renderShots(); renderDownloads(); renderGuides(); renderFaqs();
+  shots = []; downloads = []; removedPaths = []; guides = []; faqs = []; tutorials = [];
+  demo = { mode: 'file', url: '', path: '', file: null };
+  renderShots(); renderDownloads(); renderGuides(); renderFaqs(); renderDemo(); renderTutorials();
   $('#form-title').textContent = 'Add a project'; $('#cancel-edit').hidden = true; $('#view-page').hidden = true;
   if (clearMessage) say($('#save-message'), '');
 }
 async function deleteProject(p) {
   if (!p || !confirm(`Delete “${p.name}” from the project library? Its uploaded pictures and files are deleted too. This can't be undone.`)) return;
-  const paths = [...new Set([p.artwork_path, p.download_path, ...(p.screenshots || []).map(s => s?.path), ...(p.downloads || []).map(d => d?.path), ...(p.guides || []).flatMap(g => (g?.steps || []).map(st => st?.image_path))].filter(Boolean))];
+  const paths = [...new Set([p.artwork_path, p.download_path, ...(p.screenshots || []).map(s => s?.path), ...(p.downloads || []).map(d => d?.path), ...(p.guides || []).flatMap(g => (g?.steps || []).map(st => st?.image_path)), p.demo_video?.path].filter(Boolean))];
   if (paths.length) { const { error } = await client.storage.from('project-files').remove(paths); if (error) { alert(`Could not remove its uploaded files: ${error.message}`); return; } }
   const { error } = await client.from('projects').delete().eq('id', p.id);
   if (error) alert(error.message); else await loadAdminProjects();
@@ -532,5 +628,5 @@ async function loadInbox() {
   }));
 }
 
-renderShots(); renderDownloads(); renderGuides(); renderFaqs(); renderCollections();
+renderShots(); renderDownloads(); renderGuides(); renderFaqs(); renderCollections(); renderDemo(); renderTutorials();
 start().catch(error => { setupNotice.hidden = false; console.error(error); });

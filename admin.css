@@ -112,3 +112,4 @@
 .guide-edit-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .guide-edit input:not([type=checkbox]), .guide-edit textarea, .guide-edit select, .faq-edit input, .faq-edit textarea { background: rgba(30, 20, 104, .55) !important; }
 .writing-tip { padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px; }
+.demo-label { font-size: 12px; }
