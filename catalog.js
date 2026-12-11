@@ -99,7 +99,7 @@ export const getClient = () => {
   supabasePromise ||= (async () => {
     const config = await import('./supabase-config.js');
     if (!config.SUPABASE_URL || !config.SUPABASE_PUBLISHABLE_KEY) return null;
-    const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2.45.4');
+    const { createClient } = await import('./vendor/supabase-js-2.45.4.mjs');
     return createClient(config.SUPABASE_URL, config.SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false } });
   })().catch(() => null);
   return supabasePromise;
