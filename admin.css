@@ -113,3 +113,21 @@
 .guide-edit input:not([type=checkbox]), .guide-edit textarea, .guide-edit select, .faq-edit input, .faq-edit textarea { background: rgba(30, 20, 104, .55) !important; }
 .writing-tip { padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px; }
 .demo-label { font-size: 12px; }
+
+/* Contact and social links */
+.site-panel{margin-top:20px}.social-section b{font-size:12px;color:var(--ink)}.social-section p{margin:4px 0 10px}
+.social-picker{display:flex;flex-wrap:wrap;gap:7px}
+.social-pick{display:inline-flex;align-items:center;gap:7px;padding:6px 11px 6px 6px;border:1px solid var(--line);border-radius:999px;background:transparent;color:#ddd9f4;font:600 11px var(--font);cursor:pointer;transition:background .15s,border-color .15s}
+.social-pick:hover{background:rgba(120,105,210,.12)}.social-pick.added{border-color:#8378df;background:rgba(131,120,223,.18)}
+.social-pick.added::after{content:"✓";margin-left:2px;color:#a99cff}
+.social-chip{--brand:#8378df;width:26px;height:26px;flex:none;display:grid;place-items:center;border-radius:50%;background:color-mix(in srgb,var(--brand) 22%,#1d1b2e);color:var(--brand)}
+.social-chip svg{width:14px;height:14px}
+.social-list{display:grid;gap:9px}.social-empty{margin:0}
+.social-row{display:grid;grid-template-columns:auto 1fr auto;align-items:start;gap:11px;padding:11px;border:1px solid var(--line);border-radius:13px}
+.social-row .social-chip{width:34px;height:34px;margin-top:17px}.social-row .social-chip svg{width:17px;height:17px}
+.social-field{min-width:0}.social-hint{font-weight:400;font-size:10px;color:var(--muted);overflow-wrap:anywhere}
+.social-hint.ok{color:#5fc9a1}.social-hint.error{color:#f07a92}
+.social-row-actions{display:flex;gap:5px;margin-top:20px}
+.social-row-actions button{padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:transparent;color:#ddd9f4;font-size:10px;cursor:pointer}
+.social-row-actions button:disabled{opacity:.35;cursor:default}.social-row-actions .delete{color:#f07a92}
+@media(max-width:520px){.social-row{grid-template-columns:auto 1fr}.social-row-actions{grid-column:1/-1;margin-top:0;justify-content:flex-end}}

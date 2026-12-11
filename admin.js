@@ -7,6 +7,7 @@ if (window.top !== window.self) {
 }
 
 import { PLATFORMS, STORES, formatBytes } from './catalog.js?v=20261210s';
+import { SOCIALS, SOCIAL_BY_KEY, iconSvg, socialUrl, emailOk, phoneHref } from './social-icons.js?v=20261211s';
 
 const $ = selector => document.querySelector(selector);
 const setupNotice = $('#setup-notice'), loginPanel = $('#login-panel'), managerPanel = $('#manager-panel'), mfaPanel = $('#mfa-panel');
@@ -61,6 +62,7 @@ async function start() {
   setupGuides();
   setupFaqs();
   setupVideos();
+  setupSiteDetails();
   const { data: { session } } = await client.auth.getSession();
   if (session) await requireSecondStep(session.user); else showLogin();
   client.auth.onAuthStateChange((_event, sessionNow) => { if (!sessionNow) showLogin(); });
@@ -115,7 +117,7 @@ async function verifyAdmin(user) {
   const { data, error } = await client.from('studio_admins').select('user_id').eq('user_id', user.id).maybeSingle();
   if (error || !data) { await client.auth.signOut(); showLogin('This account is not authorized for the studio portal.'); return; }
   currentUser = user; loginPanel.hidden = true; managerPanel.hidden = false;
-  await Promise.all([loadAdminProjects(), loadInbox()]);
+  await Promise.all([loadAdminProjects(), loadInbox(), loadSiteDetails()]);
 }
 async function signIn(event) {
   event.preventDefault(); const form = new FormData(event.currentTarget);
@@ -662,3 +664,96 @@ async function loadInbox() {
 
 renderShots(); renderDownloads(); renderGuides(); renderFaqs(); renderCollections(); renderDemo(); renderTutorials();
 start().catch(error => { setupNotice.hidden = false; console.error(error); });
+
+
+// ── Contact and social links (website footer and contact page) ──
+// One row in the site_details table. Tap a platform button to add it, then paste the link or @handle.
+let socials = [];  // { platform, value }
+function setupSiteDetails() {
+  const picker = $('#social-picker');
+  if (!picker) return;
+  picker.innerHTML = SOCIALS.map(s => `<button type="button" class="social-pick" data-add-social="${s.key}" title="Add ${esc(s.name)}"><span class="social-chip" data-color="${s.color}">${iconSvg(s.svg)}</span>${esc(s.name)}</button>`).join('');
+  picker.querySelectorAll('.social-chip').forEach(chip => chip.style.setProperty('--brand', chip.dataset.color));
+  picker.addEventListener('click', event => {
+    const key = event.target.closest('[data-add-social]')?.dataset.addSocial;
+    if (!key) return;
+    if (!socials.some(x => x.platform === key)) socials.push({ platform: key, value: '' });
+    renderSocials();
+    document.querySelector(`[data-social-row="${key}"] input`)?.focus();
+  });
+  const list = $('#social-list');
+  list.addEventListener('input', event => {
+    const row = event.target.closest('[data-social-row]');
+    if (!row) return;
+    const item = socials.find(x => x.platform === row.dataset.socialRow);
+    item.value = event.target.value;
+    showSocialHint(row, item);
+  });
+  list.addEventListener('click', event => {
+    const button = event.target.closest('button[data-social-action]');
+    if (!button) return;
+    const i = socials.findIndex(x => x.platform === button.closest('[data-social-row]').dataset.socialRow);
+    const action = button.dataset.socialAction;
+    if (action === 'remove') socials.splice(i, 1);
+    if (action === 'up' && i > 0) [socials[i - 1], socials[i]] = [socials[i], socials[i - 1]];
+    if (action === 'down' && i < socials.length - 1) [socials[i + 1], socials[i]] = [socials[i], socials[i + 1]];
+    renderSocials();
+  });
+  $('#site-form').addEventListener('submit', saveSiteDetails);
+}
+function showSocialHint(row, item) {
+  const hint = row.querySelector('.social-hint');
+  const url = socialUrl(item.platform, item.value);
+  if (!item.value.trim()) { hint.textContent = item.platform === 'whatsapp' ? 'Your WhatsApp number with country code, like +233 24 123 4567, or a wa.me link.' : 'Paste the link to your page, or just your @handle.'; hint.className = 'social-hint'; }
+  else if (url) { hint.textContent = `Opens ${url}`; hint.className = 'social-hint ok'; }
+  else { hint.textContent = SOCIAL_BY_KEY[item.platform].link ? 'That doesn\'t look like a link or handle. Paste the full link from your browser.' : 'Paste the full link, starting with https://'; hint.className = 'social-hint error'; }
+}
+function renderSocials() {
+  const list = $('#social-list');
+  list.innerHTML = socials.map((item, i) => {
+    const s = SOCIAL_BY_KEY[item.platform];
+    return `<div class="social-row" data-social-row="${s.key}">
+      <span class="social-chip" data-color="${s.color}">${iconSvg(s.svg)}</span>
+      <label class="social-field">${esc(s.name)}<input value="${esc(item.value)}" maxlength="300" placeholder="${s.key === 'whatsapp' ? '+233 24 123 4567' : s.link ? `https://… or @handle` : 'https://…'}" autocomplete="off" spellcheck="false"><small class="social-hint"></small></label>
+      <div class="social-row-actions">
+        <button type="button" data-social-action="up" aria-label="Move ${esc(s.name)} up" ${i === 0 ? 'disabled' : ''}>↑</button>
+        <button type="button" data-social-action="down" aria-label="Move ${esc(s.name)} down" ${i === socials.length - 1 ? 'disabled' : ''}>↓</button>
+        <button type="button" data-social-action="remove" class="delete">Remove</button>
+      </div>
+    </div>`;
+  }).join('') || '<p class="social-empty">No social links yet. Tap a platform above to add one.</p>';
+  list.querySelectorAll('.social-chip').forEach(chip => chip.style.setProperty('--brand', chip.dataset.color));
+  list.querySelectorAll('[data-social-row]').forEach(row => showSocialHint(row, socials.find(x => x.platform === row.dataset.socialRow)));
+  document.querySelectorAll('[data-add-social]').forEach(b => {
+    const added = socials.some(x => x.platform === b.dataset.addSocial);
+    b.classList.toggle('added', added); b.setAttribute('aria-pressed', String(added));
+  });
+}
+async function loadSiteDetails() {
+  const form = $('#site-form');
+  if (!form) return;
+  const { data, error } = await client.from('site_details').select('email, phone, location, socials').eq('id', 1).maybeSingle();
+  if (error) { say($('#site-message'), /site_details|does not exist|schema cache/i.test(error.message) ? 'Run supabase-site-details.sql in Supabase first (SQL Editor), then refresh.' : error.message, 'error'); return; }
+  form.elements.email.value = data?.email || '';
+  form.elements.phone.value = data?.phone || '';
+  form.elements.location.value = data?.location || '';
+  socials = (Array.isArray(data?.socials) ? data.socials : []).filter(x => x && SOCIAL_BY_KEY[x.platform]).map(x => ({ platform: x.platform, value: x.url || '' }));
+  renderSocials();
+}
+async function saveSiteDetails(event) {
+  event.preventDefault();
+  const form = event.currentTarget, msg = $('#site-message');
+  const email = form.elements.email.value.trim(), phone = form.elements.phone.value.trim(), location = form.elements.location.value.trim();
+  if (email && !emailOk(email)) { say(msg, 'Check the contact email.', 'error'); return; }
+  if (phone && !phoneHref(phone)) { say(msg, 'Check the phone number: digits only, with the country code, like +233 24 123 4567.', 'error'); return; }
+  const filled = socials.filter(x => x.value.trim());
+  const bad = filled.find(x => !socialUrl(x.platform, x.value));
+  if (bad) { say(msg, `Check the ${SOCIAL_BY_KEY[bad.platform].name} link.`, 'error'); return; }
+  const saved = filled.map(x => ({ platform: x.platform, url: socialUrl(x.platform, x.value) }));
+  say(msg, 'Saving…');
+  const { error } = await client.from('site_details').upsert({ id: 1, email, phone, location, socials: saved, updated_at: new Date().toISOString() });
+  if (error) { say(msg, error.message, 'error'); return; }
+  socials = saved.map(x => ({ platform: x.platform, value: x.url }));
+  renderSocials();
+  say(msg, 'Saved. The website shows the new details the next time a page is opened.', 'success');
+}
