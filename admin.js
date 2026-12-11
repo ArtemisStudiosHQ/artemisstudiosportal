@@ -18,6 +18,20 @@ const lines = value => String(value || '').split('\n').map(v => v.trim()).filter
 const MAX_UPLOAD = 50 * 1024 * 1024;
 const NEEDS_UPDATE = 'The database needs a one-time update for guides and questions. In Supabase, open SQL Editor, paste everything from supabase-guides-update.sql and press Run. Then save again.';
 const STORE_KEYS = Object.keys(STORES);
+// Collections: the original three are saved as short keys (the website already knows them); any other
+// collection you type is saved as you typed it. The website makes a filter button for each one in use.
+const COLLECTIONS = { business: 'Business tools', web: 'Web & digital', experiments: 'Experiments' };
+const collectionName = c => COLLECTIONS[c] || String(c || '').trim();
+const collectionValue = text => {
+  const t = String(text || '').trim().replace(/\s+/g, ' ');
+  const known = Object.entries(COLLECTIONS).find(([, name]) => name.toLowerCase() === t.toLowerCase());
+  return known ? known[0] : t;
+};
+let usedCollections = [];
+function renderCollections() {
+  const names = [...new Set([...Object.values(COLLECTIONS), ...usedCollections.map(collectionName)].filter(Boolean))];
+  $('#collection-options').innerHTML = names.map(n => `<option value="${esc(n)}"></option>`).join('');
+}
 
 // What's being edited: screenshots and downloads live here until "Save project".
 let shots = [];       // { url, path } saved, or { file, preview } new
@@ -331,6 +345,7 @@ async function saveProject(event) {
   const id = String(fd.get('id') || slugify(name));
   if (!name || !id) { say(msg, 'Enter a project name.', 'error'); form.elements.name.focus(); return; }
   if (!String(fd.get('summary') || '').trim()) { say(msg, 'Add a short card description.', 'error'); form.elements.summary.focus(); return; }
+  if (!String(fd.get('category') || '').trim()) { say(msg, 'Choose a collection, or type a new one.', 'error'); form.elements.category.focus(); return; }
   const tooBig = downloads.find(d => d.mode === 'file' && d.file && d.file.size > MAX_UPLOAD);
   if (tooBig) { say(msg, `${tooBig.file.name} is over 50 MB. Put it on GitHub Releases and paste the link instead.`, 'error'); return; }
   const emptyLink = downloads.find(d => d.mode === 'link' && !/^https?:\/\//i.test(String(d.url || '').trim()));
@@ -402,7 +417,7 @@ async function saveProject(event) {
     for (const key of STORE_KEYS) { const v = String(fd.get(`store_${key}`) || '').trim(); if (v) stores[key] = v; }
 
     const row = {
-      id, name, category: fd.get('category'), phase: fd.get('phase'), summary: String(fd.get('summary') || '').trim(),
+      id, name, category: collectionValue(fd.get('category')), phase: fd.get('phase'), summary: String(fd.get('summary') || '').trim(),
       description: String(fd.get('description') || '').trim(), features: lines(fd.get('features')),
       platforms: String(fd.get('platforms') || '').split(',').map(v => v.trim()).filter(Boolean), type: String(fd.get('type') || '').trim(),
       project_url: String(fd.get('projectUrl') || '').trim() || null,
@@ -437,11 +452,12 @@ async function loadAdminProjects() {
   const list = $('#admin-projects'); list.innerHTML = '<p>Loading projects…</p>';
   const { data, error } = await client.from('projects').select('*').order('updated_at', { ascending: false });
   if (error) { list.innerHTML = `<p class="form-message error">${esc(error.message)}</p>`; return; }
+  usedCollections = (data || []).map(p => p.category); renderCollections();
   if (!data?.length) { list.innerHTML = '<p>No projects yet. Add your first project using the form.</p>'; return; }
   list.innerHTML = data.map(p => {
     const nd = (p.downloads || []).length, ns = (p.screenshots || []).length, ng = (p.guides || []).length, nf = (p.faqs || []).length;
     const extras = [nd && `${nd} download${nd === 1 ? '' : 's'}`, ns && `${ns} screenshot${ns === 1 ? '' : 's'}`, ng && `${ng} guide${ng === 1 ? '' : 's'}`, nf && `${nf} question${nf === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
-    return `<article class="admin-project-row"><div class="admin-project-placeholder">${p.artwork_url ? `<img src="${esc(p.artwork_url)}" alt="">` : '✳'}</div><div class="admin-project-info"><b>${esc(p.name)}</b><small>${esc(p.phase)} · ${p.published ? 'Published' : 'Draft'}${extras ? ` · ${extras}` : ''}</small></div><div class="row-actions"><a href="project.html?id=${encodeURIComponent(p.id)}" target="_blank">View</a><button type="button" data-edit="${esc(p.id)}">Edit</button><button type="button" class="delete" data-delete="${esc(p.id)}">Delete</button></div></article>`;
+    return `<article class="admin-project-row"><div class="admin-project-placeholder">${p.artwork_url ? `<img src="${esc(p.artwork_url)}" alt="">` : '✳'}</div><div class="admin-project-info"><b>${esc(p.name)}</b><small>${esc(collectionName(p.category))} · ${esc(p.phase)} · ${p.published ? 'Published' : 'Draft'}${extras ? ` · ${extras}` : ''}</small></div><div class="row-actions"><a href="project.html?id=${encodeURIComponent(p.id)}" target="_blank">View</a><button type="button" data-edit="${esc(p.id)}">Edit</button><button type="button" class="delete" data-delete="${esc(p.id)}">Delete</button></div></article>`;
   }).join('');
   list.querySelectorAll('[data-edit]').forEach(button => button.addEventListener('click', () => editProject(data.find(p => p.id === button.dataset.edit))));
   list.querySelectorAll('[data-delete]').forEach(button => button.addEventListener('click', () => deleteProject(data.find(p => p.id === button.dataset.delete))));
@@ -450,7 +466,7 @@ async function loadAdminProjects() {
 function editProject(p) {
   if (!p) return; resetForm(); const form = $('#project-form');
   const values = {
-    id: p.id, name: p.name, category: p.category, phase: p.phase, summary: p.summary, description: p.description,
+    id: p.id, name: p.name, category: collectionName(p.category), phase: p.phase, summary: p.summary, description: p.description,
     features: (p.features || []).join('\n'), platforms: (p.platforms || []).join(', '), type: p.type, projectUrl: p.project_url || '',
     version: p.version || '', released_on: p.released_on || '', requirements: (p.requirements || []).join('\n'), release_notes: p.release_notes || '',
   };
@@ -516,5 +532,5 @@ async function loadInbox() {
   }));
 }
 
-renderShots(); renderDownloads(); renderGuides(); renderFaqs();
+renderShots(); renderDownloads(); renderGuides(); renderFaqs(); renderCollections();
 start().catch(error => { setupNotice.hidden = false; console.error(error); });
