@@ -56,6 +56,8 @@ async function start() {
   $('#project-form').addEventListener('submit', saveProject);
   $('#cancel-edit').addEventListener('click', () => resetForm());
   $('#refresh-button').addEventListener('click', loadAdminProjects);
+  $('#refresh-stats').addEventListener('click', loadStats);
+  document.querySelectorAll('#project-form input[name="delivery"]').forEach(r => r.addEventListener('change', showDelivery));
   $('#refresh-inbox').addEventListener('click', loadInbox);
   setupShots();
   setupDownloads();
@@ -542,6 +544,8 @@ async function saveProject(event) {
 
     const stores = {};
     for (const key of STORE_KEYS) { const v = String(fd.get(`store_${key}`) || '').trim(); if (v) stores[key] = v; }
+    // "Open a link" projects (web apps, sites) are marked inside store_links; the link itself is the Web app address.
+    if (fd.get('delivery') === 'link') stores.delivery = 'link';
 
     const row = {
       id, name, category: collectionValue(fd.get('category')), phase: fd.get('phase'), summary: String(fd.get('summary') || '').trim(),
@@ -574,12 +578,51 @@ async function saveProject(event) {
   } finally { button.disabled = false; }
 }
 
+// ── Download a file, or open a link ──
+function showDelivery() {
+  const link = $('#project-form').querySelector('input[name="delivery"]:checked')?.value === 'link';
+  $('#link-block').hidden = !link; $('#download-block').hidden = link;
+}
+
+// ── Downloads and visits (counted by the gateway, src/stats.js) ──
+let statProjects = [];
+const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+const recentText = c => c.recent !== c.total ? ` (${c.recent.toLocaleString()} in the last 30 days)` : '';
+async function loadStats() {
+  const box = $('#stats');
+  if (!mediaGateway) { box.innerHTML = '<p>Counting needs the gateway address in portal-config.js.</p>'; return; }
+  box.innerHTML = '<p>Loading counts…</p>';
+  try {
+    const response = await fetch(`${mediaGateway}/api/stats`, { headers: { Authorization: `Bearer ${await sessionToken()}` } });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.message || 'Could not load the counts.');
+    const rows = statProjects.map(p => {
+      const c = result.projects?.[p.id] || { views: { total: 0, recent: 0 }, links: { total: 0, recent: 0 }, downloads: { total: 0, recent: 0, byPlatform: {} } };
+      const isLink = p.store_links?.delivery === 'link';
+      const lines = [`Page views: ${c.views.total.toLocaleString()}${recentText(c.views)}`];
+      if (isLink || c.links.total) lines.push(`Link opens: ${c.links.total.toLocaleString()}${recentText(c.links)}`);
+      if (!isLink || c.downloads.total) {
+        const parts = Object.entries(c.downloads.byPlatform).sort((a, b) => b[1].total - a[1].total).map(([k, v]) => `${PLATFORMS[k]?.label || k} ${v.total.toLocaleString()}`);
+        lines.push(`Download clicks: ${c.downloads.total.toLocaleString()}${recentText(c.downloads)}${parts.length ? ` · ${parts.join(', ')}` : ''}`);
+      }
+      for (const g of result.github?.[p.id] || []) {
+        const total = g.releases.reduce((sum, r) => sum + r.files.reduce((a, f) => a + f.downloads, 0), 0);
+        const latest = g.releases[0];
+        lines.push(`GitHub downloads: ${total.toLocaleString()} in all${latest ? ` · ${latest.tag}: ${latest.files.map(f => `${f.name} ${f.downloads}`).join(', ')}` : ''}`);
+      }
+      return `<article class="stats-row"><b>${esc(p.name)}</b>${lines.map(l => `<small>${esc(l)}</small>`).join('')}</article>`;
+    });
+    box.innerHTML = rows.join('') || '<p>No projects yet.</p>';
+  } catch (error) { box.innerHTML = `<p class="form-message error">${esc(error.message)}</p>`; }
+}
+
 // ── Project list ──
 async function loadAdminProjects() {
   const list = $('#admin-projects'); list.innerHTML = '<p>Loading projects…</p>';
   const { data, error } = await client.from('projects').select('*').order('updated_at', { ascending: false });
   if (error) { list.innerHTML = `<p class="form-message error">${esc(error.message)}</p>`; return; }
   usedCollections = (data || []).map(p => p.category); renderCollections();
+  statProjects = data || []; loadStats();
   if (!data?.length) { list.innerHTML = '<p>No projects yet. Add your first project using the form.</p>'; return; }
   list.innerHTML = data.map(p => {
     const nd = (p.downloads || []).length, ns = (p.screenshots || []).length, ng = (p.guides || []).length, nf = (p.faqs || []).length;
@@ -599,6 +642,7 @@ function editProject(p) {
   };
   for (const key of STORE_KEYS) values[`store_${key}`] = p.store_links?.[key] || '';
   for (const [key, value] of Object.entries(values)) if (form.elements[key]) form.elements[key].value = value ?? '';
+  form.querySelector(`input[name="delivery"][value="${p.store_links?.delivery === 'link' ? 'link' : 'download'}"]`).checked = true; showDelivery();
   form.elements.published.checked = p.published;
   form.dataset.artworkUrl = p.artwork_url || ''; form.dataset.artworkPath = p.artwork_path || '';
   shots = (p.screenshots || []).filter(s => s?.url).map(s => ({ url: s.url, path: s.path || null }));
@@ -620,7 +664,7 @@ function resetForm(clearMessage = true) {
   guides.forEach(g => g.steps.forEach(st => st.preview && URL.revokeObjectURL(st.preview)));
   shots = []; downloads = []; removedPaths = []; guides = []; faqs = []; tutorials = [];
   demo = { mode: 'file', url: '', path: '', file: null };
-  renderShots(); renderDownloads(); renderGuides(); renderFaqs(); renderDemo(); renderTutorials();
+  renderShots(); renderDownloads(); renderGuides(); renderFaqs(); renderDemo(); renderTutorials(); showDelivery();
   $('#form-title').textContent = 'Add a project'; $('#cancel-edit').hidden = true; $('#view-page').hidden = true;
   if (clearMessage) say($('#save-message'), '');
 }
