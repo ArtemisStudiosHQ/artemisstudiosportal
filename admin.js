@@ -167,7 +167,28 @@ async function removeStored(paths) {
   return errors;
 }
 
+// Pictures are made smaller in the browser before upload, so the website stays quick to load:
+// icons up to 512 pixels, screenshots and guide pictures up to 2000. Saved as WebP where the browser can,
+// and only when that is actually smaller than the original. SVGs, GIFs and files are left as they are.
+const MAX_SIDE = { artwork: 512, screenshot: 2000, guide: 2000 };
+async function shrinkImage(file, kind) {
+  const max = MAX_SIDE[kind];
+  if (!max || !/^image\/(png|jpeg|webp)$/.test(file.type)) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+    const g = canvas.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close?.();
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.86));
+    if (!blob || blob.size >= file.size) return file;
+    const ext = blob.type === 'image/webp' ? 'webp' : 'png';
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.' + ext, { type: blob.type });
+  } catch { return file; }
+}
+
 async function uploadFile(file, projectId, kind) {
+  file = await shrinkImage(file, kind);
   const safeName = file.name.normalize('NFKD').replace(/[^a-zA-Z0-9._-]+/g, '-').slice(-100) || kind;
   const path = `${projectId}/${kind}-${Date.now()}-${safeName}`;
   const { error } = await client.storage.from('project-files').upload(path, file, { upsert: false, contentType: file.type || 'application/octet-stream' });
@@ -627,7 +648,7 @@ async function loadAdminProjects() {
   list.innerHTML = data.map(p => {
     const nd = (p.downloads || []).length, ns = (p.screenshots || []).length, ng = (p.guides || []).length, nf = (p.faqs || []).length;
     const extras = [nd && `${nd} download${nd === 1 ? '' : 's'}`, ns && `${ns} screenshot${ns === 1 ? '' : 's'}`, ng && `${ng} guide${ng === 1 ? '' : 's'}`, p.demo_video?.url && 'demo video', (p.videos || []).length && `${p.videos.length} video${p.videos.length === 1 ? '' : 's'}`, nf && `${nf} question${nf === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
-    return `<article class="admin-project-row"><div class="admin-project-placeholder">${p.artwork_url ? `<img src="${esc(p.artwork_url)}" alt="">` : '✳'}</div><div class="admin-project-info"><b>${esc(p.name)}</b><small>${esc(collectionName(p.category))} · ${esc(p.phase)} · ${p.published ? 'Published' : 'Draft'}${extras ? ` · ${extras}` : ''}</small></div><div class="row-actions"><a href="project.html?id=${encodeURIComponent(p.id)}" target="_blank">View</a><button type="button" data-edit="${esc(p.id)}">Edit</button><button type="button" class="delete" data-delete="${esc(p.id)}">Delete</button></div></article>`;
+    return `<article class="admin-project-row"><div class="admin-project-placeholder">${p.artwork_url ? `<img src="${esc(p.artwork_url)}" alt="" width="44" height="44" loading="lazy" decoding="async">` : '✳'}</div><div class="admin-project-info"><b>${esc(p.name)}</b><small>${esc(collectionName(p.category))} · ${esc(p.phase)} · ${p.published ? 'Published' : 'Draft'}${extras ? ` · ${extras}` : ''}</small></div><div class="row-actions"><a href="project.html?id=${encodeURIComponent(p.id)}" target="_blank">View</a><button type="button" data-edit="${esc(p.id)}">Edit</button><button type="button" class="delete" data-delete="${esc(p.id)}">Delete</button></div></article>`;
   }).join('');
   list.querySelectorAll('[data-edit]').forEach(button => button.addEventListener('click', () => editProject(data.find(p => p.id === button.dataset.edit))));
   list.querySelectorAll('[data-delete]').forEach(button => button.addEventListener('click', () => deleteProject(data.find(p => p.id === button.dataset.delete))));
