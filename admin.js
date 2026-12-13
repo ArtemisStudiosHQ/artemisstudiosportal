@@ -275,14 +275,18 @@ function renderDownloads() {
 
 // ── Guides ──
 const GUIDE_KINDS = { install: 'Installation', setup: 'Setup', howto: 'How-to' };
-const newStep = () => ({ title: '', text: '', video_url: '', image_url: '', image_path: '' });
+const newStep = () => ({ title: '', text: '', links: [], image_url: '', image_path: '' });
+// Links on a guide or a step: any web links (YouTube, TikTok, Instagram, anything). Older saves had one video_url.
+const linksFrom = x => [...(Array.isArray(x?.video_urls) ? x.video_urls : []), ...(x?.video_url ? [x.video_url] : [])].filter((u, i, all) => u && all.indexOf(u) === i);
+const cleanLinks = links => [...new Set(links.map(videoLink).filter(Boolean))];
+const linksEdit = (links, act) => `<div class="links-edit">${links.map((u, li) => `<div class="link-row" data-li="${li}"><input data-link type="url" value="${esc(u)}" placeholder="https://… (YouTube, TikTok, Instagram or any link)"><button type="button" class="delete" data-${act}="remove-link" aria-label="Remove link ${li + 1}">✕</button></div>`).join('')}<button type="button" class="portal-secondary link-add" data-${act}="add-link">${links.length ? 'Add another link' : 'Add a link'}</button></div>`;
 const moveItem = (list, i, d) => { const j = i + d; if (j < 0 || j >= list.length) return; [list[i], list[j]] = [list[j], list[i]]; };
 const dropStepImage = st => { if (st.image_path) removedPaths.push(st.image_path); if (st.preview) URL.revokeObjectURL(st.preview); Object.assign(st, { image_url: '', image_path: '', file: null, preview: '' }); };
 
 function setupGuides() {
   $('#add-guide').addEventListener('click', () => {
     guides.forEach(g => { g.open = false; });
-    guides.push({ slug: '', title: '', summary: '', video_url: '', kind: 'install', published: true, open: true, steps: [newStep()] });
+    guides.push({ slug: '', title: '', summary: '', links: [], kind: 'install', published: true, open: true, steps: [newStep()] });
     renderGuides();
     $('#guides-list').lastElementChild?.querySelector('[data-gk="title"]')?.focus();
   });
@@ -293,6 +297,10 @@ function setupGuides() {
     const g = guides[Number(box.dataset.g)], gk = event.target.dataset.gk, sk = event.target.dataset.sk;
     if (gk && gk !== 'published') { g[gk] = event.target.value; if (gk === 'title') box.querySelector('.guide-edit-name').textContent = g.title.trim() || 'Untitled guide'; }
     if (sk && sk !== 'file') g.steps[Number(event.target.closest('[data-s]').dataset.s)][sk] = event.target.value;
+    if (event.target.hasAttribute('data-link')) {
+      const li = Number(event.target.closest('[data-li]').dataset.li), stepBox = event.target.closest('[data-s]');
+      (stepBox ? g.steps[Number(stepBox.dataset.s)].links : g.links)[li] = event.target.value;
+    }
   });
   list.addEventListener('change', event => {
     const box = event.target.closest('[data-g]'); if (!box) return;
@@ -320,14 +328,23 @@ function setupGuides() {
       g.steps.forEach(dropStepImage); guides.splice(gi, 1);
     }
     if (ga === 'add-step') g.steps.push(newStep());
+    if (ga === 'add-link') g.links.push('');
+    if (ga === 'remove-link') g.links.splice(Number(button.closest('[data-li]').dataset.li), 1);
     if (sa) {
       const si = Number(button.closest('[data-s]').dataset.s), st = g.steps[si];
       if (sa === 'up') moveItem(g.steps, si, -1);
       if (sa === 'down') moveItem(g.steps, si, 1);
       if (sa === 'remove-image') dropStepImage(st);
       if (sa === 'remove') { dropStepImage(st); g.steps.splice(si, 1); }
+      if (sa === 'add-link') st.links.push('');
+      if (sa === 'remove-link') st.links.splice(Number(button.closest('[data-li]').dataset.li), 1);
     }
     renderGuides();
+    // After "Add a link", put the cursor in the new box.
+    if (ga === 'add-link' || sa === 'add-link') {
+      const scope = sa ? $('#guides-list').querySelector(`[data-g="${gi}"] [data-s="${button.closest('[data-s]').dataset.s}"]`) : $('#guides-list').querySelector(`[data-g="${gi}"] .guide-links`);
+      [...(scope?.querySelectorAll('[data-link]') || [])].pop()?.focus();
+    }
   });
 }
 
@@ -345,7 +362,7 @@ function renderGuides() {
         <div class="step-edit-head"><b>Step ${si + 1}</b><span class="row-tools"><button type="button" data-sa="up" aria-label="Move step up"${si === 0 ? ' disabled' : ''}>↑</button><button type="button" data-sa="down" aria-label="Move step down"${si === n - 1 ? ' disabled' : ''}>↓</button><button type="button" class="delete" data-sa="remove">Remove step</button></span></div>
         <label>Step heading <small>Optional</small><input data-sk="title" value="${esc(st.title)}" maxlength="140" placeholder="Download the installer"></label>
         <label>What to do<textarea data-sk="text" rows="4" maxlength="6000" placeholder="Explain this step in plain words.">${esc(st.text)}</textarea></label>
-        <label>Video <small>Optional. Any video link. YouTube videos and playlists play right on the guide page; other links open in a new tab.</small><input data-sk="video_url" type="url" value="${esc(st.video_url || '')}" placeholder="https://www.youtube.com/watch?v=…"></label>
+        <div class="field-block"><span class="field-label">Links for this step <small>Optional. Add as many as you like: YouTube, TikTok, Instagram or any link. YouTube videos and playlists play right on the guide page; other links open in a new tab.</small></span>${linksEdit(st.links, 'sa')}</div>
         <div class="step-pic">${pic ? `<img src="${esc(pic)}" alt="Picture for step ${si + 1}"><button type="button" class="delete" data-sa="remove-image">Remove picture</button>` : ''}<label class="add-file">${pic ? 'Replace picture' : 'Add a picture'}<input data-sk="file" type="file" accept="image/*"></label>${st.file ? '<small>Uploads when you save.</small>' : ''}</div>
       </div>`;
     }).join('');
@@ -354,7 +371,7 @@ function renderGuides() {
         <div class="form-two"><label>Guide title<input data-gk="title" value="${esc(g.title)}" maxlength="120" placeholder="Installing ${esc($('#project-form').elements.name.value || 'the app')}"></label>
         <label>Kind<select data-gk="kind">${Object.entries(GUIDE_KINDS).map(([k, label]) => `<option value="${k}"${k === g.kind ? ' selected' : ''}>${label}</option>`).join('')}</select></label></div>
         <label>Short description <small>Shown on the guide's card</small><input data-gk="summary" value="${esc(g.summary)}" maxlength="200" placeholder="From download to your first sale, on Mac, Windows or Android."></label>
-        <label>Guide video <small>Optional. Any video link for the whole guide, shown at the top of the guide page. YouTube videos and playlists play right there; other links open in a new tab.</small><input data-gk="video_url" type="url" value="${esc(g.video_url || '')}" placeholder="https://www.youtube.com/watch?v=…"></label>
+        <div class="field-block guide-links"><span class="field-label">Guide links <small>Optional. Links for the whole guide, such as your tutorial playlist. Add as many as you like: YouTube, TikTok, Instagram or any link. They show at the top of the guide page.</small></span>${linksEdit(g.links, 'ga')}</div>
         <label class="check-label"><input data-gk="published" type="checkbox"${g.published ? ' checked' : ''}> Show this guide on the website</label>
         <div class="steps-list">${steps || '<p class="empty-note">No steps yet.</p>'}</div>
         <div class="guide-edit-actions"><button type="button" class="portal-secondary" data-ga="add-step">Add a step</button><button type="button" class="dl-remove" data-ga="remove">Remove this guide</button></div>
@@ -489,12 +506,13 @@ async function saveProject(event) {
   if (badTutorial >= 0) { renderTutorials(); say(msg, `Video ${badTutorial + 1} needs a link, such as https://www.youtube.com/watch?v=…`, 'error'); return; }
   if (demo.mode === 'link' && demo.url.trim() && !/^https:\/\//i.test(demo.url.trim())) { say(msg, 'The demo video link must start with https://', 'error'); return; }
   if (demo.mode === 'file' && demo.file && demo.file.size > videoLimit()) { say(msg, `${demo.file.name} is over ${formatBytes(videoLimit())}. Make it shorter or smaller.`, 'error'); return; }
-  const badGuideVideo = guides.find(g => (g.video_url || '').trim() && !videoLink(g.video_url));
-  if (badGuideVideo) { badGuideVideo.open = true; renderGuides(); say(msg, `The guide video for “${badGuideVideo.title}” isn't a web link. Paste the full link, starting with https://`, 'error'); return; }
-  const badStepGuide = guides.find(g => g.steps.some(st => (st.video_url || '').trim() && !videoLink(st.video_url)));
+  const badLink = u => u.trim() && !videoLink(u);
+  const badGuideLink = guides.find(g => g.links.some(badLink));
+  if (badGuideLink) { badGuideLink.open = true; renderGuides(); say(msg, `A guide link in “${badGuideLink.title}” isn't a web link. Paste the full link, starting with https://`, 'error'); return; }
+  const badStepGuide = guides.find(g => g.steps.some(st => st.links.some(badLink)));
   if (badStepGuide) {
-    const n = badStepGuide.steps.findIndex(st => (st.video_url || '').trim() && !videoLink(st.video_url)) + 1;
-    badStepGuide.open = true; renderGuides(); say(msg, `The video in step ${n} of “${badStepGuide.title}” isn't a web link. Paste the full link, starting with https://`, 'error'); return;
+    const n = badStepGuide.steps.findIndex(st => st.links.some(badLink)) + 1;
+    badStepGuide.open = true; renderGuides(); say(msg, `A link in step ${n} of “${badStepGuide.title}” isn't a web link. Paste the full link, starting with https://`, 'error'); return;
   }
   faqs = faqs.filter(f => f.question.trim() || f.answer.trim());
   const halfFaq = faqs.findIndex(f => !f.question.trim() || !f.answer.trim());
@@ -547,10 +565,11 @@ async function saveProject(event) {
       for (const st of g.steps) {
         let image = { image_url: st.image_url || '', image_path: st.image_path || '' };
         if (st.file) { step(st.file.name); const up = await uploadFile(st.file, id, 'guide'); image = { image_url: up.url, image_path: up.path }; }
-        const video = videoLink(st.video_url);
-        if (st.title.trim() || st.text.trim() || image.image_url || video) steps.push({ title: st.title.trim(), text: st.text.trim(), video_url: video, ...image });
+        const links = cleanLinks(st.links);
+        if (st.title.trim() || st.text.trim() || image.image_url || links.length) steps.push({ title: st.title.trim(), text: st.text.trim(), video_urls: links, video_url: links[0] || '', ...image });
       }
-      savedGuides.push({ slug, title: g.title.trim(), summary: g.summary.trim(), video_url: videoLink(g.video_url), kind: g.kind, published: !!g.published, steps });
+      const guideLinks = cleanLinks(g.links);
+      savedGuides.push({ slug, title: g.title.trim(), summary: g.summary.trim(), video_urls: guideLinks, video_url: guideLinks[0] || '', kind: g.kind, published: !!g.published, steps });
     }
     const savedFaqs = faqs.map(f => ({ question: f.question.trim(), answer: f.answer.trim(), topic: f.topic.trim() }));
     let savedDemo = null;
@@ -673,7 +692,7 @@ function editProject(p) {
   const saved = (p.downloads || []).filter(d => d?.url);
   if (!saved.length && p.download_url) saved.push({ platform: 'other', label: 'Download', url: p.download_url, path: p.download_path });
   downloads = saved.map(d => ({ ...d, platform: PLATFORMS[d.platform] ? d.platform : 'other', mode: d.path ? 'file' : 'link' }));
-  guides = (p.guides || []).filter(Boolean).map(g => ({ slug: g.slug || '', title: g.title || '', summary: g.summary || '', video_url: g.video_url || '', kind: GUIDE_KINDS[g.kind] ? g.kind : 'howto', published: g.published !== false, open: false, steps: (g.steps || []).map(st => ({ title: st.title || '', text: st.text || '', video_url: st.video_url || '', image_url: st.image_url || '', image_path: st.image_path || '' })) }));
+  guides = (p.guides || []).filter(Boolean).map(g => ({ slug: g.slug || '', title: g.title || '', summary: g.summary || '', links: linksFrom(g), kind: GUIDE_KINDS[g.kind] ? g.kind : 'howto', published: g.published !== false, open: false, steps: (g.steps || []).map(st => ({ title: st.title || '', text: st.text || '', links: linksFrom(st), image_url: st.image_url || '', image_path: st.image_path || '' })) }));
   faqs = (p.faqs || []).filter(Boolean).map(f => ({ question: f.question || '', answer: f.answer || '', topic: f.topic || '' }));
   demo = p.demo_video?.url ? { mode: p.demo_video.path ? 'file' : 'link', url: p.demo_video.url, path: p.demo_video.path || '', file: null } : { mode: 'file', url: '', path: '', file: null };
   tutorials = (p.videos || []).filter(Boolean).map(v => ({ title: v.title || '', url: v.url || '' }));
