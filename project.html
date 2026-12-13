@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://mtveryaituadyrcbnept.supabase.co https://i.ytimg.com https://*.r2.dev; connect-src 'self' https://mtveryaituadyrcbnept.supabase.co https://artemis-gateway.artemisstudios.workers.dev https://cloudflareinsights.com; media-src 'self' https://mtveryaituadyrcbnept.supabase.co https://*.r2.dev https://artemis-gateway.artemisstudios.workers.dev; frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#311252">
+  <meta name="description" content="A project from Artemis Studios.">
+  <link rel="icon" type="image/png" href="assets/artemis-studios-brand.png?v=2">
+  <title>Project — Artemis Studios</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Mona+Sans:wdth,wght@75..125,300..900&family=Newsreader:ital,opsz,wght@1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=20261211d">
+  <link rel="stylesheet" href="pages.css?v=20261211w">
+  <link rel="stylesheet" href="blend.css?v=20261211s">
+  <script type="module" src="site.js?v=20261208d"></script>
+  <script type="module" src="motion.js?v=20261211d"></script>
+  <script type="module" src="project.js?v=20261213a"></script>
+  <script type="module" src="links.js?v=20261208g"></script>
+</head>
+<body>
+  <canvas class="sky" aria-hidden="true"></canvas>
+  <a class="skip-link" href="#content">Skip to content</a>
+
+  <header class="site-header">
+    <div class="header-bar">
+      <a class="brand" href="index.html" aria-label="Artemis Studios home">
+        <span class="brand-mark" aria-hidden="true"><img src="assets/artemis-figure.webp?v=2" alt=""></span>
+        <span class="brand-name">Artemis <b>Studios</b></span>
+      </a>
+      <nav id="main-nav" class="main-nav" aria-label="Main navigation">
+        <a href="index.html#work" aria-current="page">Work</a>
+        <a href="index.html#services">Services</a>
+        <a href="index.html#process">Process</a>
+        <a href="index.html#studio">Studio</a>
+        <a class="button button-primary nav-cta" href="contact.html?topic=project">Start a Project</a>
+      </nav>
+      <a class="button button-primary header-cta" href="contact.html?topic=project">Start a Project</a>
+      <span class="scroll-moon" aria-hidden="true" title="How far down the page you are">
+        <svg viewBox="0 0 24 24"><circle class="moon-disc" cx="12" cy="12" r="8.5"/><path class="moon-lit" d=""/></svg>
+      </span>
+      <button class="menu-toggle" aria-expanded="false" aria-controls="main-nav" aria-label="Open navigation"><span></span><span></span></button>
+    </div>
+  </header>
+
+  <main id="content" class="page project-page">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="index.html#work"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>All projects</a></nav>
+    <div id="project-root" class="p-loading" aria-live="polite">
+      <div class="p-sky"></div>
+    </div>
+    <section class="closing-section">
+      <h2>Need a hand?</h2>
+      <p id="help-line">Questions, a problem, or an idea for what we should build next? Send us a message.</p>
+      <div class="hero-actions">
+        <a id="help-link" href="contact.html" class="button button-primary">Contact us</a>
+        <a href="index.html#work" class="button button-quiet">See all projects</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-grid">
+      <div class="footer-about">
+        <a class="brand footer-brand" href="index.html"><span class="brand-mark" aria-hidden="true"><img src="assets/artemis-figure.webp?v=2" alt=""></span><span class="brand-name">Artemis <b>Studios</b></span></a>
+        <p class="footer-line">Independent software, made to be useful.</p>
+      </div>
+      <div class="footer-col">
+        <h4>Studio</h4>
+        <a href="index.html#work">Work</a>
+        <a href="index.html#services">Services</a>
+        <a href="index.html#process">Process</a>
+        <a href="index.html#studio">About</a>
+      </div>
+      <div class="footer-col">
+        <h4>Products</h4>
+        <a href="project.html?id=artemis-pos">Artemis POS</a>
+        <a href="index.html#work">All Projects</a>
+      </div>
+      <div class="footer-col">
+        <h4>Support</h4>
+        <a href="help.html">Help and guides</a>
+        <a href="contact.html">Contact</a>
+        <a href="mailto:contact.artemis.care@gmail.com">contact.artemis.care@gmail.com</a>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span class="copyright">© <span id="year"></span> Artemis Studios</span>
+      <a href="#content">Back to top</a>
+    </div>
+  </footer>
+
+  <dialog id="shot-viewer" class="shot-viewer" aria-label="Screenshot">
+    <figure><img id="viewer-image" alt=""><figcaption id="viewer-caption" class="viewer-caption" hidden></figcaption></figure>
+    <div class="viewer-bar">
+      <button type="button" data-viewer="prev" aria-label="Previous screenshot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <span class="viewer-count" id="viewer-count"></span>
+      <button type="button" data-viewer="next" aria-label="Next screenshot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+      <button type="button" data-viewer="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+  </dialog>
+<script type="module" src="site-details.js?v=20261211s"></script>
+<!-- Cloudflare Web Analytics (visitor counts, no cookies) --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "f4acd9effd7846359f0004b68f6de094"}'></script><!-- End Cloudflare Web Analytics -->
+</body>
+</html>
