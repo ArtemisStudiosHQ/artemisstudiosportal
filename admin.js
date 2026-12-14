@@ -41,6 +41,7 @@ let removedPaths = [];
 let guides = [];      // { slug, title, summary, kind, published, open, steps: [{ title, text, image_url, image_path, file, preview }] }
 let faqs = [];        // { question, answer, topic }
 let demo = { mode: 'file', url: '', path: '', file: null };  // the silent clip on the project page
+let extraButtons = []; // { label, url } buttons under the download button on the project page
 let tutorials = [];   // { title, url } video links (YouTube plays on the page)
 
 async function start() {
@@ -474,6 +475,33 @@ function renderDemo() {
       : `<label>Video link <small>For example from Cloudflare R2, or a file on your website</small><input data-demo="url" type="url" value="${esc(demo.path ? '' : demo.url)}" placeholder="https://…/demo.mp4"></label>`}
     ${demo.url || demo.file ? '<button type="button" class="dl-remove" data-demo-remove>Remove the demo video</button>' : ''}`;
 }
+// Extra buttons under the download button, any number, in order.
+function renderButtons() {
+  $('#buttons-list').innerHTML = extraButtons.length ? extraButtons.map((b, i) => `<div class="faq-edit" data-b="${i}">
+      <div class="step-edit-head"><b>Button ${i + 1}</b><span class="row-tools"><button type="button" data-ba="up" aria-label="Move button up"${i === 0 ? ' disabled' : ''}>↑</button><button type="button" data-ba="down" aria-label="Move button down"${i === extraButtons.length - 1 ? ' disabled' : ''}>↓</button><button type="button" class="delete" data-ba="remove">Remove</button></span></div>
+      <div class="form-two"><label>Button text<input data-bk="label" value="${esc(b.label)}" maxlength="40" placeholder="For example: Open Observatory"></label>
+      <label>Link<input data-bk="url" type="url" value="${esc(b.url)}" placeholder="https://…"></label></div>
+    </div>`).join('') : '<p class="empty-note">No extra buttons.</p>';
+}
+function wireButtons() {
+  $('#add-button').addEventListener('click', () => {
+    extraButtons.push({ label: '', url: '' }); renderButtons();
+    $('#buttons-list').lastElementChild?.querySelector('[data-bk="label"]')?.focus();
+  });
+  const list = $('#buttons-list');
+  list.addEventListener('input', event => {
+    const row = event.target.closest('[data-b]'); if (!row || !event.target.dataset.bk) return;
+    extraButtons[Number(row.dataset.b)][event.target.dataset.bk] = event.target.value;
+  });
+  list.addEventListener('click', event => {
+    const button = event.target.closest('[data-ba]'); if (!button) return;
+    const i = Number(button.closest('[data-b]').dataset.b);
+    if (button.dataset.ba === 'up') moveItem(extraButtons, i, -1);
+    if (button.dataset.ba === 'down') moveItem(extraButtons, i, 1);
+    if (button.dataset.ba === 'remove') extraButtons.splice(i, 1);
+    renderButtons();
+  });
+}
 function renderTutorials() {
   $('#tutorials-list').innerHTML = tutorials.length ? tutorials.map((t, i) => `<div class="faq-edit" data-t="${i}">
       <div class="step-edit-head"><b>Video ${i + 1}</b><span class="row-tools"><button type="button" data-ta="up" aria-label="Move video up"${i === 0 ? ' disabled' : ''}>↑</button><button type="button" data-ta="down" aria-label="Move video down"${i === tutorials.length - 1 ? ' disabled' : ''}>↓</button><button type="button" class="delete" data-ta="remove">Remove</button></span></div>
@@ -503,6 +531,8 @@ async function saveProject(event) {
   if (emptyGuide) { say(msg, `“${emptyGuide.title}” has no steps yet. Add at least one, or switch it to a draft.`, 'error'); return; }
   tutorials = tutorials.filter(t => t.url.trim() || t.title.trim());
   const badTutorial = tutorials.findIndex(t => !videoLink(t.url));
+  const badButton = extraButtons.findIndex(b => (b.label.trim() || b.url.trim()) && (!b.label.trim() || !/^https:\/\//i.test(b.url.trim())));
+  if (badButton >= 0) { renderButtons(); say(msg, `Button ${badButton + 1} needs both text and a link starting with https://.`, 'error'); return; }
   if (badTutorial >= 0) { renderTutorials(); say(msg, `Video ${badTutorial + 1} needs a link, such as https://www.youtube.com/watch?v=…`, 'error'); return; }
   if (demo.mode === 'link' && demo.url.trim() && !/^https:\/\//i.test(demo.url.trim())) { say(msg, 'The demo video link must start with https://', 'error'); return; }
   if (demo.mode === 'file' && demo.file && demo.file.size > videoLimit()) { say(msg, `${demo.file.name} is over ${formatBytes(videoLimit())}. Make it shorter or smaller.`, 'error'); return; }
@@ -590,8 +620,7 @@ async function saveProject(event) {
     // "Open a link" projects (web apps, sites) are marked inside store_links; the link itself is the Web app address.
     if (fd.get('delivery') === 'link') stores.delivery = 'link';
     // Extra buttons under the download button (for example the payment gateway and the Observatory).
-    stores.buttons = [1, 2, 3].map(i => ({ label: String(fd.get(`btn_label_${i}`) || '').trim().slice(0, 40), url: String(fd.get(`btn_url_${i}`) || '').trim() }))
-      .filter(b => b.label && /^https:\/\//i.test(b.url));
+    stores.buttons = extraButtons.map(b => ({ label: b.label.trim().slice(0, 40), url: b.url.trim() })).filter(b => b.label || b.url);
 
     const row = {
       id, name, category: collectionValue(fd.get('category')), phase: fd.get('phase'), summary: String(fd.get('summary') || '').trim(),
@@ -688,9 +717,9 @@ function editProject(p) {
   };
   for (const key of STORE_KEYS) values[`store_${key}`] = p.store_links?.[key] || '';
   // Artemis POS had these two built into the website before they could be edited here.
-  const buttons = Array.isArray(p.store_links?.buttons) ? p.store_links.buttons : p.id === 'artemis-pos'
-    ? [{ label: 'Open Payment Gateway', url: 'https://artemis-gateway.artemisstudios.workers.dev/gateway/' }, { label: 'Open Observatory', url: 'https://artemis-observatory.contact-artemis-care.workers.dev/' }] : [];
-  [1, 2, 3].forEach((i, n) => { values[`btn_label_${i}`] = buttons[n]?.label || ''; values[`btn_url_${i}`] = buttons[n]?.url || ''; });
+  extraButtons = (Array.isArray(p.store_links?.buttons) ? p.store_links.buttons : p.id === 'artemis-pos'
+    ? [{ label: 'Open Payment Gateway', url: 'https://artemis-gateway.artemisstudios.workers.dev/gateway/' }, { label: 'Open Observatory', url: 'https://artemis-observatory.contact-artemis-care.workers.dev/' }] : [])
+    .filter(Boolean).map(b => ({ label: String(b.label || ''), url: String(b.url || '') }));
   for (const [key, value] of Object.entries(values)) if (form.elements[key]) form.elements[key].value = value ?? '';
   form.querySelector(`input[name="delivery"][value="${p.store_links?.delivery === 'link' ? 'link' : 'download'}"]`).checked = true; showDelivery();
   form.elements.published.checked = p.published;
@@ -703,7 +732,7 @@ function editProject(p) {
   faqs = (p.faqs || []).filter(Boolean).map(f => ({ question: f.question || '', answer: f.answer || '', topic: f.topic || '' }));
   demo = p.demo_video?.url ? { mode: p.demo_video.path ? 'file' : 'link', url: p.demo_video.url, path: p.demo_video.path || '', file: null } : { mode: 'file', url: '', path: '', file: null };
   tutorials = (p.videos || []).filter(Boolean).map(v => ({ title: v.title || '', url: v.url || '' }));
-  renderShots(); renderDownloads(); renderGuides(); renderFaqs(); renderDemo(); renderTutorials();
+  renderShots(); renderDownloads(); renderGuides(); renderFaqs(); renderDemo(); renderTutorials(); renderButtons();
   $('#form-title').textContent = `Edit ${p.name}`; $('#cancel-edit').hidden = false;
   const view = $('#view-page'); view.href = `project.html?id=${encodeURIComponent(p.id)}`; view.hidden = false;
   form.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -712,9 +741,9 @@ function resetForm(clearMessage = true) {
   const form = $('#project-form'); form.reset(); form.elements.id.value = ''; delete form.dataset.artworkUrl; delete form.dataset.artworkPath;
   shots.forEach(s => s.preview && URL.revokeObjectURL(s.preview));
   guides.forEach(g => g.steps.forEach(st => st.preview && URL.revokeObjectURL(st.preview)));
-  shots = []; downloads = []; removedPaths = []; guides = []; faqs = []; tutorials = [];
+  shots = []; downloads = []; removedPaths = []; guides = []; faqs = []; tutorials = []; extraButtons = [];
   demo = { mode: 'file', url: '', path: '', file: null };
-  renderShots(); renderDownloads(); renderGuides(); renderFaqs(); renderDemo(); renderTutorials(); showDelivery();
+  renderShots(); renderDownloads(); renderGuides(); renderFaqs(); renderDemo(); renderTutorials(); renderButtons(); showDelivery();
   $('#form-title').textContent = 'Add a project'; $('#cancel-edit').hidden = true; $('#view-page').hidden = true;
   if (clearMessage) say($('#save-message'), '');
 }
@@ -756,7 +785,7 @@ async function loadInbox() {
   }));
 }
 
-renderShots(); renderDownloads(); renderGuides(); renderFaqs(); renderCollections(); renderDemo(); renderTutorials();
+renderShots(); renderDownloads(); renderGuides(); renderFaqs(); renderCollections(); renderDemo(); renderTutorials(); wireButtons(); renderButtons();
 start().catch(error => { setupNotice.hidden = false; console.error(error); });
 
 
