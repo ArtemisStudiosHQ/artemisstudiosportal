@@ -589,6 +589,9 @@ async function saveProject(event) {
     for (const key of STORE_KEYS) { const v = String(fd.get(`store_${key}`) || '').trim(); if (v) stores[key] = v; }
     // "Open a link" projects (web apps, sites) are marked inside store_links; the link itself is the Web app address.
     if (fd.get('delivery') === 'link') stores.delivery = 'link';
+    // Extra buttons under the download button (for example the payment gateway and the Observatory).
+    stores.buttons = [1, 2, 3].map(i => ({ label: String(fd.get(`btn_label_${i}`) || '').trim().slice(0, 40), url: String(fd.get(`btn_url_${i}`) || '').trim() }))
+      .filter(b => b.label && /^https:\/\//i.test(b.url));
 
     const row = {
       id, name, category: collectionValue(fd.get('category')), phase: fd.get('phase'), summary: String(fd.get('summary') || '').trim(),
@@ -684,6 +687,10 @@ function editProject(p) {
     version: p.version || '', released_on: p.released_on || '', requirements: (p.requirements || []).join('\n'), release_notes: p.release_notes || '',
   };
   for (const key of STORE_KEYS) values[`store_${key}`] = p.store_links?.[key] || '';
+  // Artemis POS had these two built into the website before they could be edited here.
+  const buttons = Array.isArray(p.store_links?.buttons) ? p.store_links.buttons : p.id === 'artemis-pos'
+    ? [{ label: 'Open Payment Gateway', url: 'https://artemis-gateway.artemisstudios.workers.dev/gateway/' }, { label: 'Open Observatory', url: 'https://artemis-observatory.contact-artemis-care.workers.dev/' }] : [];
+  [1, 2, 3].forEach((i, n) => { values[`btn_label_${i}`] = buttons[n]?.label || ''; values[`btn_url_${i}`] = buttons[n]?.url || ''; });
   for (const [key, value] of Object.entries(values)) if (form.elements[key]) form.elements[key].value = value ?? '';
   form.querySelector(`input[name="delivery"][value="${p.store_links?.delivery === 'link' ? 'link' : 'download'}"]`).checked = true; showDelivery();
   form.elements.published.checked = p.published;
