@@ -36,6 +36,16 @@ stay hidden and everything else works normally. Upload the changed file to the p
 
 - `supabase-config.js` must match the one in the website folder. If you ever move to a different
   Supabase project, update both.
-- `styles.css` and `blend.css` are copies of the website's, so the portal looks the same. After a
-  redesign you can copy the new ones over, or leave the portal as it is; it works either way.
+- `portal.css` holds the look: the same Original (night sky) and Light themes as the Artemis POS Observatory.
+  `theme.js` remembers the chosen theme, and `sky.js` draws the night sky (a copy of the Observatory's).
+  `admin.css` holds the form and list styles and only uses the colours from `portal.css`.
 - After changing a file here, bump its `?v=` number in `index.html` so browsers fetch the new copy.
+
+## Two-step sign-in (December 2026)
+
+After your password, the portal asks for a 6-digit code from an authenticator app. The first time, it
+shows a QR code to scan. Once `supabase-security-update.sql` has been run, the database itself refuses
+admin changes from any session that skipped the code, so a stolen password alone is not enough.
+
+The portal also hides itself if another website tries to show it inside a frame, and it loads
+supabase-js from `vendor/` instead of a CDN.

@@ -6,8 +6,8 @@ if (window.top !== window.self) {
   throw new Error('The studio portal cannot be shown inside another site.');
 }
 
-import { PLATFORMS, STORES, formatBytes } from './catalog.js?v=20261210s';
-import { SOCIALS, SOCIAL_BY_KEY, iconSvg, socialUrl, emailOk, phoneHref } from './social-icons.js?v=20261211s';
+import { PLATFORMS, STORES, formatBytes } from './catalog.js?v=20261215a';
+import { SOCIALS, SOCIAL_BY_KEY, iconSvg, socialUrl, emailOk, phoneHref } from './social-icons.js?v=20261215a';
 
 const $ = selector => document.querySelector(selector);
 const setupNotice = $('#setup-notice'), loginPanel = $('#login-panel'), managerPanel = $('#manager-panel'), mfaPanel = $('#mfa-panel');
@@ -666,7 +666,6 @@ function showDelivery() {
 
 // ── Downloads and visits (counted by the gateway, src/stats.js) ──
 let statProjects = [];
-const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 const recentText = c => c.recent !== c.total ? ` (${c.recent.toLocaleString()} in the last 30 days)` : '';
 async function loadStats() {
   const box = $('#stats');
