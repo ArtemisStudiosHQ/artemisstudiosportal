@@ -134,11 +134,11 @@
 @media(max-width:640px){#project-form{padding:22px 18px}.form-two{align-items:stretch}.portal-form .delivery-choice small{display:block;margin-left:0}}
 
 /* ── Arrangement: a list of the form's parts, each part in its own card, and a save bar that stays in view ── */
-.portal-wrap{width:min(1320px,calc(100% - 32px))}
+.portal-wrap{width:min(1440px,calc(100% - 32px))}
 .portal-heading{padding:0 4px}
 .portal-columns{display:grid;gap:20px;align-items:start}
-@media(min-width:1180px){.portal-columns{grid-template-columns:170px minmax(0,1fr) minmax(320px,380px);gap:24px}}
-@media(min-width:900px) and (max-width:1179px){.portal-columns{grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr)}.form-nav{grid-column:1/-1}}
+@media(min-width:1180px){.portal-columns{grid-template-columns:170px minmax(0,1fr) minmax(360px,440px);gap:24px}}
+@media(min-width:900px) and (max-width:1179px){.portal-columns{grid-template-columns:minmax(0,1.4fr) minmax(340px,1fr)}.form-nav{grid-column:1/-1}}
 @media(max-width:899px){.portal-columns{grid-template-columns:minmax(0,1fr)}}
 
 .form-nav{position:sticky;top:88px;z-index:30;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;padding:4px;border:1px solid var(--line);border-radius:999px;background:var(--surface);box-shadow:var(--shadow);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
@@ -165,9 +165,8 @@
 .catalog-heading>button{grid-area:1/2}
 @media(max-width:640px){#project-form .form-block,#project-form .form-block:first-of-type{padding:20px 18px}.savebar{border-radius:var(--radius);padding:12px 14px}}
 
-/* The right-hand column stays in view while the long form scrolls, and scrolls on its own */
-@media(min-width:900px){
-  .portal-columns>.portal-col:last-child{position:sticky;top:88px;max-height:calc(100vh - 104px);max-height:calc(100svh - 104px);overflow-y:auto;overscroll-behavior:contain;margin-right:-8px;padding:0 8px 24px 0;scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}
-  .portal-columns>.portal-col:last-child .admin-project-list,.portal-columns>.portal-col:last-child .inbox-list{max-height:none;overflow:visible}
-}
 #project-form .writing-tip{max-width:none;margin-top:4px!important}
+
+/* Project rows: picture and name on the first line, View / Edit / Delete under the name, so the buttons always fit */
+.admin-project-row{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;gap:10px 12px}
+.admin-project-row .row-actions{grid-column:2;flex-wrap:wrap;width:auto;padding-left:0}
