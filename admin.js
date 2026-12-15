@@ -724,7 +724,7 @@ function editProject(p) {
   for (const key of STORE_KEYS) values[`store_${key}`] = p.store_links?.[key] || '';
   // Artemis POS had these two built into the website before they could be edited here.
   extraButtons = (Array.isArray(p.store_links?.buttons) ? p.store_links.buttons : p.id === 'artemis-pos'
-    ? [{ label: 'Open Payment Gateway', url: 'https://artemis-gateway.artemisstudios.workers.dev/gateway/' }, { label: 'Open Observatory', url: 'https://artemis-observatory.contact-artemis-care.workers.dev/' }] : [])
+    ? [{ label: 'Open Payment Gateway', url: 'https://artemis-gateway.artemisstudios.workers.dev/gateway/' }, { label: 'Open Observatory', url: 'https://artemis-observatory.artemis-studios.workers.dev/observatory/' }] : [])
     .filter(Boolean).map(b => ({ label: String(b.label || ''), url: String(b.url || '') }));
   for (const [key, value] of Object.entries(values)) if (form.elements[key]) form.elements[key].value = value ?? '';
   form.querySelector(`input[name="delivery"][value="${p.store_links?.delivery === 'link' ? 'link' : 'download'}"]`).checked = true; showDelivery();
@@ -763,6 +763,39 @@ async function deleteProject(p) {
 
 // ── Messages from the contact page ──
 const TOPICS = { general: 'General question', support: 'Help with a product', bug: "Something isn't working", business: 'Business or partnership', press: 'Press' };
+// ── Backup: everything the Portal stores, in one file (projects, contact details, messages, file list) ──
+async function downloadBackup() {
+  const button = $('#download-backup'), message = $('#backup-message');
+  button.disabled = true; say(message, 'Preparing the backup…');
+  try {
+    const read = async table => { const { data, error } = await client.from(table).select('*'); if (error) throw new Error(`${table}: ${error.message}`); return data || []; };
+    const files = [];
+    const walk = async prefix => {
+      for (let offset = 0; ; offset += 1000) {
+        const { data, error } = await client.storage.from('project-files').list(prefix, { limit: 1000, offset });
+        if (error) throw new Error(`files: ${error.message}`);
+        for (const item of data || []) {
+          const path = prefix ? `${prefix}/${item.name}` : item.name;
+          if (item.id) files.push({ path, size: item.metadata?.size ?? null, url: client.storage.from('project-files').getPublicUrl(path).data.publicUrl });
+          else await walk(path);
+        }
+        if (!data || data.length < 1000) break;
+      }
+    };
+    const [projects, siteDetails, messages] = await Promise.all([read('projects'), read('site_details'), read('contact_messages')]);
+    await walk('');
+    const backup = { kind: 'artemis-studio-portal-backup', version: 1, savedAt: new Date().toISOString(), projects, siteDetails, messages, files };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const link = document.createElement('a'); link.href = URL.createObjectURL(blob);
+    link.download = `artemis-portal-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+    say(message, `Saved: ${projects.length} projects, ${messages.length} messages, ${files.length} files listed.`, 'success');
+  } catch (error) {
+    say(message, `The backup did not finish: ${error.message}`, 'error');
+  } finally { button.disabled = false; }
+}
+document.getElementById('download-backup')?.addEventListener('click', () => { void downloadBackup(); });
+
 async function loadInbox() {
   const box = $('#inbox'); box.innerHTML = '<p>Loading messages…</p>';
   const { data, error } = await client.from('contact_messages').select('*').order('created_at', { ascending: false }).limit(200);
