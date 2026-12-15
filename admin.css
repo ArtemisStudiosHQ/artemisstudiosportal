@@ -152,3 +152,40 @@
 .link-row input { flex: 1; min-width: 0; }
 .link-row button { flex: none; min-width: 34px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: #ffb3c1; cursor: pointer; }
 .link-add { justify-self: start; }
+
+/* ── Calmer, balanced form layout (spacing and alignment only; colours unchanged) ── */
+.portal-wrap{max-width:1320px}
+@media(min-width:1081px){.portal-columns{grid-template-columns:minmax(0,1.55fr) minmax(320px,1fr)!important;gap:28px;align-items:start}}
+#project-form{gap:0;padding:32px 34px}
+#project-form>h2{margin:0 0 8px}
+/* Each section is clearly its own group, with room around it */
+#project-form .form-block{gap:18px;padding:26px 0 28px}
+#project-form .form-block:first-of-type{border-top:0;padding-top:12px}
+#project-form .form-block legend{float:left;width:100%;padding:0 0 2px;font-size:17px}
+#project-form .form-block legend+*{clear:both}
+/* Labels: name on one line, the hint quietly beside it, so fields side by side line up */
+.portal-form label{gap:8px;font-size:12px}
+.portal-form label small{display:inline;margin-left:6px;font-size:11px;font-weight:400;opacity:.85}
+.portal-form label>small+input,.portal-form label>small+select,.portal-form label>small+textarea{margin-top:0}
+.form-two{gap:16px 20px;align-items:end}
+/* One height for every one-line field */
+.portal-form input:not([type=checkbox]):not([type=radio]):not([type=file]),.portal-form select{min-height:46px;padding:11px 14px;font-size:13px}
+.portal-form textarea{padding:12px 14px;font-size:13px;line-height:1.55}
+.portal-form input[type=file]{min-height:46px;padding:9px 12px}
+/* Help text reads as help, not as more fields */
+#project-form .block-note,#project-form .form-block>p{max-width:62ch;font-size:12px!important;line-height:1.6!important}
+/* Every "Add …" button is the same size and sits on the left */
+#project-form .form-block>.portal-secondary,#project-form .form-block>button.portal-secondary,#add-download,#add-button{justify-self:start;width:auto;min-height:40px;padding:0 18px}
+/* Repeating rows (downloads, buttons, videos, guides, questions) get the same inner spacing */
+#project-form .dl-edit,#project-form .guide-edit,#project-form .faq-edit{padding:18px 20px;gap:14px}
+#project-form .check-label{margin-top:22px}
+#project-form .portal-actions{margin-top:16px;padding-top:20px;border-top:1px solid var(--line)}
+@media(max-width:640px){#project-form{padding:22px 18px}.portal-form label small{display:block;margin:2px 0 0}.form-two{align-items:stretch}}
+/* Label text and its hint share one line; the field takes the full row under them */
+.portal-form label:not(.check-label):not(.add-file):not(.delivery-choice label){display:flex!important;flex-wrap:wrap;align-items:baseline;column-gap:6px;row-gap:8px}
+.portal-form label:not(.check-label):not(.add-file)>:is(input,select,textarea,.link-row,div){flex:1 0 100%;min-width:0}
+.portal-form label:not(.check-label):not(.add-file)>small{display:inline!important;margin:0!important}
+.delivery-choice label{display:flex!important;flex-wrap:nowrap!important;align-items:flex-start!important}
+.delivery-choice label>input{flex:none!important}
+#project-form .block-head{font-size:12px;gap:4px}#project-form .block-head small{font-size:11px;line-height:1.5}
+@media(max-width:640px){.form-two{align-items:stretch}}

@@ -21,7 +21,7 @@ const NEEDS_UPDATE = 'The database needs a one-time update for guides and questi
 const STORE_KEYS = Object.keys(STORES);
 // Collections: the original three are saved as short keys (the website already knows them); any other
 // collection you type is saved as you typed it. The website makes a filter button for each one in use.
-const COLLECTIONS = { business: 'Business tools', web: 'Web & digital', experiments: 'Experiments' };
+const COLLECTIONS = { business: 'Business tools', mobile: 'Mobile apps', games: 'Games', web: 'Web & digital', experiments: 'Experiments' };
 const collectionName = c => COLLECTIONS[c] || String(c || '').trim();
 const collectionValue = text => {
   const t = String(text || '').trim().replace(/\s+/g, ' ');
@@ -621,6 +621,11 @@ async function saveProject(event) {
     if (fd.get('delivery') === 'link') stores.delivery = 'link';
     // Extra buttons under the download button (for example the payment gateway and the Observatory).
     stores.buttons = extraButtons.map(b => ({ label: b.label.trim().slice(0, 40), url: b.url.trim() })).filter(b => b.label || b.url);
+    // Concept date, planned release date and planned systems, also kept in store_links so no database change is needed.
+    if (fd.get('concept_on')) stores.concept_on = String(fd.get('concept_on'));
+    if (fd.get('planned_on')) stores.planned_on = String(fd.get('planned_on'));
+    const planned = String(fd.get('planned_platforms') || '').split(',').map(v => v.trim()).filter(Boolean);
+    if (planned.length) stores.planned_platforms = planned;
 
     const row = {
       id, name, category: collectionValue(fd.get('category')), phase: fd.get('phase'), summary: String(fd.get('summary') || '').trim(),
@@ -714,6 +719,8 @@ function editProject(p) {
     id: p.id, name: p.name, category: collectionName(p.category), phase: p.phase, summary: p.summary, description: p.description,
     features: (p.features || []).join('\n'), platforms: (p.platforms || []).join(', '), type: p.type, projectUrl: p.project_url || '',
     version: p.version || '', released_on: p.released_on || '', requirements: (p.requirements || []).join('\n'), release_notes: p.release_notes || '',
+    concept_on: p.store_links?.concept_on || '', planned_on: p.store_links?.planned_on || '',
+    planned_platforms: Array.isArray(p.store_links?.planned_platforms) ? p.store_links.planned_platforms.join(', ') : '',
   };
   for (const key of STORE_KEYS) values[`store_${key}`] = p.store_links?.[key] || '';
   // Artemis POS had these two built into the website before they could be edited here.
