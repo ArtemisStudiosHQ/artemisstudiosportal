@@ -170,3 +170,4 @@
 /* Project rows: picture and name on the first line, View / Edit / Delete under the name, so the buttons always fit */
 .admin-project-row{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;gap:10px 12px}
 .admin-project-row .row-actions{grid-column:2;flex-wrap:wrap;width:auto;padding-left:0}
+.credit-block{display:grid;gap:12px}#credit-more{display:grid;gap:12px;padding:14px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--sunken)}#credit-more[hidden],#credit-who[hidden],#credit-role-wrap[hidden]{display:none!important}.form-hint{margin:-4px 0 0!important;font-size:11px!important}

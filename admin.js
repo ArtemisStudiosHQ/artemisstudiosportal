@@ -59,6 +59,7 @@ async function start() {
   $('#refresh-button').addEventListener('click', loadAdminProjects);
   $('#refresh-stats').addEventListener('click', loadStats);
   document.querySelectorAll('#project-form input[name="delivery"]').forEach(r => r.addEventListener('change', showDelivery));
+  ['credit_kind', 'credit_page'].forEach(n => $('#project-form').elements[n].addEventListener('change', showCredit));
   $('#refresh-inbox').addEventListener('click', loadInbox);
   setupShots();
   setupDownloads();
@@ -626,6 +627,9 @@ async function saveProject(event) {
     if (fd.get('planned_on')) stores.planned_on = String(fd.get('planned_on'));
     const planned = String(fd.get('planned_platforms') || '').split(',').map(v => v.trim()).filter(Boolean);
     if (planned.length) stores.planned_platforms = planned;
+    // Who made it, kept in store_links too. Nothing is saved for Artemis Studios' own products.
+    const creditKind = String(fd.get('credit_kind') || 'studio');
+    if (creditKind !== 'studio') stores.credit = { kind: creditKind, company: String(fd.get('credit_company') || '').trim(), url: String(fd.get('credit_url') || '').trim(), role: String(fd.get('credit_role') || '').trim(), own_page: fd.get('credit_page') === 'on' };
 
     const row = {
       id, name, category: collectionValue(fd.get('category')), phase: fd.get('phase'), summary: String(fd.get('summary') || '').trim(),
@@ -659,6 +663,15 @@ async function saveProject(event) {
 }
 
 // ── Download a file, or open a link ──
+// Who made it: Artemis Studios alone, for a client, with a partner, helped build, or a template.
+var CREDIT_SHORT = { client: 'client work', partner: 'partner work', helped: 'helped build', template: 'template' };
+function showCredit() {
+  const form = $('#project-form'), kind = form.elements.credit_kind.value;
+  $('#credit-more').hidden = kind === 'studio';
+  $('#credit-who').hidden = $('#credit-role-wrap').hidden = kind === 'template';
+  $('#credit-company-label').textContent = ({ partner: 'Who we built it with', helped: 'Whose project it is' })[kind] || 'Who it was for';
+  $('#credit-page-hint').hidden = form.elements.credit_page.checked;
+}
 function showDelivery() {
   const link = $('#project-form').querySelector('input[name="delivery"]:checked')?.value === 'link';
   $('#link-block').hidden = !link; $('#download-block').hidden = link;
@@ -706,7 +719,7 @@ async function loadAdminProjects() {
   list.innerHTML = data.map(p => {
     const nd = (p.downloads || []).length, ns = (p.screenshots || []).length, ng = (p.guides || []).length, nf = (p.faqs || []).length;
     const extras = [nd && `${nd} download${nd === 1 ? '' : 's'}`, ns && `${ns} screenshot${ns === 1 ? '' : 's'}`, ng && `${ng} guide${ng === 1 ? '' : 's'}`, p.demo_video?.url && 'demo video', (p.videos || []).length && `${p.videos.length} video${p.videos.length === 1 ? '' : 's'}`, nf && `${nf} question${nf === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
-    return `<article class="admin-project-row"><div class="admin-project-placeholder">${p.artwork_url ? `<img src="${esc(p.artwork_url)}" alt="" width="44" height="44" loading="lazy" decoding="async">` : '✳'}</div><div class="admin-project-info"><b>${esc(p.name)}</b><small>${esc(collectionName(p.category))} · ${esc(p.phase)} · ${p.published ? 'Published' : 'Draft'}${extras ? ` · ${extras}` : ''}</small></div><div class="row-actions"><a href="project.html?id=${encodeURIComponent(p.id)}" target="_blank">View</a><button type="button" data-edit="${esc(p.id)}">Edit</button><button type="button" class="delete" data-delete="${esc(p.id)}">Delete</button></div></article>`;
+    return `<article class="admin-project-row"><div class="admin-project-placeholder">${p.artwork_url ? `<img src="${esc(p.artwork_url)}" alt="" width="44" height="44" loading="lazy" decoding="async">` : '✳'}</div><div class="admin-project-info"><b>${esc(p.name)}</b><small>${esc(collectionName(p.category))} · ${esc(CREDIT_SHORT[p.store_links?.credit?.kind] || p.phase)} · ${p.published ? 'Published' : 'Draft'}${extras ? ` · ${extras}` : ''}</small></div><div class="row-actions"><a href="project.html?id=${encodeURIComponent(p.id)}" target="_blank">View</a><button type="button" data-edit="${esc(p.id)}">Edit</button><button type="button" class="delete" data-delete="${esc(p.id)}">Delete</button></div></article>`;
   }).join('');
   list.querySelectorAll('[data-edit]').forEach(button => button.addEventListener('click', () => editProject(data.find(p => p.id === button.dataset.edit))));
   list.querySelectorAll('[data-delete]').forEach(button => button.addEventListener('click', () => deleteProject(data.find(p => p.id === button.dataset.delete))));
@@ -729,6 +742,10 @@ function editProject(p) {
   for (const [key, value] of Object.entries(values)) if (form.elements[key]) form.elements[key].value = value ?? '';
   form.querySelector(`input[name="delivery"][value="${p.store_links?.delivery === 'link' ? 'link' : 'download'}"]`).checked = true; showDelivery();
   form.elements.published.checked = p.published;
+  const credit = p.store_links?.credit || {};
+  form.elements.credit_kind.value = ['client', 'partner', 'helped', 'template'].includes(credit.kind) ? credit.kind : 'studio';
+  form.elements.credit_company.value = credit.company || ''; form.elements.credit_url.value = credit.url || ''; form.elements.credit_role.value = credit.role || '';
+  form.elements.credit_page.checked = credit.own_page !== false; showCredit();
   form.dataset.artworkUrl = p.artwork_url || ''; form.dataset.artworkPath = p.artwork_path || '';
   shots = (p.screenshots || []).filter(s => s?.url).map(s => ({ url: s.url, path: s.path || null }));
   const saved = (p.downloads || []).filter(d => d?.url);
@@ -749,7 +766,7 @@ function resetForm(clearMessage = true) {
   guides.forEach(g => g.steps.forEach(st => st.preview && URL.revokeObjectURL(st.preview)));
   shots = []; downloads = []; removedPaths = []; guides = []; faqs = []; tutorials = []; extraButtons = [];
   demo = { mode: 'file', url: '', path: '', file: null };
-  renderShots(); renderDownloads(); renderGuides(); renderFaqs(); renderDemo(); renderTutorials(); renderButtons(); showDelivery();
+  renderShots(); renderDownloads(); renderGuides(); renderFaqs(); renderDemo(); renderTutorials(); renderButtons(); showDelivery(); showCredit();
   $('#form-title').textContent = 'Add a project'; $('#cancel-edit').hidden = true; $('#view-page').hidden = true;
   if (clearMessage) say($('#save-message'), '');
 }
