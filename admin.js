@@ -709,6 +709,23 @@ async function loadStats() {
 }
 
 // ── Project list ──
+// Whether GitHub has written each project's full page on the website yet (it does every 10 minutes).
+const SITE = 'https://artemisstudios.dev';
+async function showPageStatus(list, data) {
+  let pages = null;
+  try { const r = await fetch(`${SITE}/pages.json?t=${Date.now()}`, { cache: 'no-store' }); if (r.ok) pages = (await r.json()).pages || {}; } catch { pages = null; }
+  for (const p of data) {
+    const el = list.querySelector(`[data-ps="${CSS.escape(p.id)}"]`); if (!el) continue;
+    const page = pages?.[p.id];
+    if (!p.published) { el.textContent = ''; continue; }
+    if (p.store_links?.credit && p.store_links.credit.own_page === false) { el.textContent = 'Card only, no page of its own'; continue; }
+    if (!pages) { el.textContent = 'Full page: couldn\'t check the website'; continue; }
+    const fresh = page && new Date(page.updated).getTime() >= new Date(p.updated_at).getTime() - 1000;
+    el.className = `page-status ${page && fresh ? 'ok' : 'wait'}`;
+    el.innerHTML = page && fresh ? `Full page: ready · <a href="${SITE}/${encodeURIComponent(page.file)}" target="_blank" rel="noopener">${esc(page.file)}</a>`
+      : page ? 'Full page: updating with your latest changes, within about 15 minutes' : 'Full page: not yet, GitHub writes it within about 15 minutes';
+  }
+}
 async function loadAdminProjects() {
   const list = $('#admin-projects'); list.innerHTML = '<p>Loading projects…</p>';
   const { data, error } = await client.from('projects').select('*').order('updated_at', { ascending: false });
@@ -719,10 +736,11 @@ async function loadAdminProjects() {
   list.innerHTML = data.map(p => {
     const nd = (p.downloads || []).length, ns = (p.screenshots || []).length, ng = (p.guides || []).length, nf = (p.faqs || []).length;
     const extras = [nd && `${nd} download${nd === 1 ? '' : 's'}`, ns && `${ns} screenshot${ns === 1 ? '' : 's'}`, ng && `${ng} guide${ng === 1 ? '' : 's'}`, p.demo_video?.url && 'demo video', (p.videos || []).length && `${p.videos.length} video${p.videos.length === 1 ? '' : 's'}`, nf && `${nf} question${nf === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
-    return `<article class="admin-project-row"><div class="admin-project-placeholder">${p.artwork_url ? `<img src="${esc(p.artwork_url)}" alt="" width="44" height="44" loading="lazy" decoding="async">` : '✳'}</div><div class="admin-project-info"><b>${esc(p.name)}</b><small>${esc(collectionName(p.category))} · ${esc(CREDIT_SHORT[p.store_links?.credit?.kind] || p.phase)} · ${p.published ? 'Published' : 'Draft'}${extras ? ` · ${extras}` : ''}</small></div><div class="row-actions"><a href="project.html?id=${encodeURIComponent(p.id)}" target="_blank">View</a><button type="button" data-edit="${esc(p.id)}">Edit</button><button type="button" class="delete" data-delete="${esc(p.id)}">Delete</button></div></article>`;
+    return `<article class="admin-project-row"><div class="admin-project-placeholder">${p.artwork_url ? `<img src="${esc(p.artwork_url)}" alt="" width="44" height="44" loading="lazy" decoding="async">` : '✳'}</div><div class="admin-project-info"><b>${esc(p.name)}</b><small>${esc(collectionName(p.category))} · ${esc(CREDIT_SHORT[p.store_links?.credit?.kind] || p.phase)} · ${p.published ? 'Published' : 'Draft'}${extras ? ` · ${extras}` : ''}</small><small class="page-status" data-ps="${esc(p.id)}"></small></div><div class="row-actions"><a href="project.html?id=${encodeURIComponent(p.id)}" target="_blank">View</a><button type="button" data-edit="${esc(p.id)}">Edit</button><button type="button" class="delete" data-delete="${esc(p.id)}">Delete</button></div></article>`;
   }).join('');
   list.querySelectorAll('[data-edit]').forEach(button => button.addEventListener('click', () => editProject(data.find(p => p.id === button.dataset.edit))));
   list.querySelectorAll('[data-delete]').forEach(button => button.addEventListener('click', () => deleteProject(data.find(p => p.id === button.dataset.delete))));
+  void showPageStatus(list, data);
 }
 
 function editProject(p) {
